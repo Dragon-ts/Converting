@@ -84,7 +84,7 @@ jobs:
           gradle-version: '8.11.1'
       - name: Build ARM64 library
         run: |
-          sdkmanager "ndk;$NDK" 'platforms;android-35' 'build-tools;35.0.0'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK" 'platforms;android-35' 'build-tools;35.0.0'
           rustup target add aarch64-linux-android
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_HOME/ndk/$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android23-clang"
           cargo clippy --locked -p converting-android --target aarch64-linux-android -- -D warnings
@@ -111,7 +111,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: android-Release
-      - run: sdkmanager 'build-tools;35.0.0'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"'
       - name: Sign and verify APK
         env:
           VERSION: ${{ needs.check.outputs.version }}
