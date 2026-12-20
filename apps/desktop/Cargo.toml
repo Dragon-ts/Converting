@@ -9,3 +9,5 @@ converting-core.workspace = true
 converting-platform.workspace = true
 converting-text.workspace = true
 converting-ui.workspace = true
+eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+rfd = "0.15.4"

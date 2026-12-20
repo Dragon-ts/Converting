@@ -71,7 +71,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked --target ${{ matrix.target }} -- -D warnings
       - run: cargo test --workspace --locked --target ${{ matrix.target }}
       - run: cargo build --release --locked -p converting --target ${{ matrix.target }}
-      - name: Smoke test and package CLI
+      - name: Smoke test and package desktop app
         run: python scripts/package.py ${{ matrix.target }} ${{ matrix.platform }}
       - uses: actions/upload-artifact@v4
         with:
@@ -176,7 +176,7 @@ jobs:
           sha256sum -c SHA256SUMS
           {
             echo "Commit: $GITHUB_SHA · Build: $GITHUB_RUN_ID · Android versionCode: $GITHUB_RUN_NUMBER"
-            echo 'UTF-8 换行转换。桌面为未签名 CLI，Android 为已签名 ARM64 APK。'
+            echo 'UTF-8 换行转换。桌面为图形界面及命令行程序，Android 为已签名 ARM64 APK。'
             echo '下载对应平台文件后使用 SHA256SUMS 校验。'
             echo '```'
             wc -c "${files[@]}"

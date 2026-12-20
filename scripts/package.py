@@ -1,4 +1,5 @@
 """Smoke-test a desktop release binary before archiving it (Python 3.11+)."""
+import json
 import subprocess
 import sys
 import tarfile
@@ -27,11 +28,30 @@ with tempfile.TemporaryDirectory() as directory:
     if subprocess.run([binary, source, dest]).returncode == 0 or list(Path(directory).iterdir()) != [source]:
         raise RuntimeError('Invalid input was accepted or output leaked')
 
+# Keep the crate notices and bundled font licenses with each desktop build.
+metadata = json.loads(subprocess.check_output([
+    'cargo', 'metadata', '--format-version', '1', '--locked', '--filter-platform', target,
+]))
+notices = binary.parent / 'THIRD-PARTY.txt'
+with notices.open('w', encoding='utf-8') as output:
+    for package in metadata['packages']:
+        if not package['source']:
+            continue
+        root = Path(package['manifest_path']).parent
+        print(package['name'], package['version'], package['license'],
+              package['repository'] or f"https://crates.io/crates/{package['name']}", file=output)
+        for path in sorted(root.rglob('*')):
+            if path.is_file() and path.name.upper().startswith(('LICENSE', 'LICENCE', 'COPYING', 'NOTICE', 'OFL')):
+                print(path.relative_to(root), path.read_text(encoding='utf-8', errors='replace'), sep='\n', file=output)
+        print(file=output)
+
 Path('dist').mkdir(exist_ok=True)
 base = f'dist/Converting-{version}-{platform}'
 if windows:
     with zipfile.ZipFile(base + '.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
         archive.write(binary, binary.name)
+        archive.write(notices, notices.name)
 else:
     with tarfile.open(base + '.tar.gz', 'w:gz') as archive:
         archive.add(binary, binary.name)
+        archive.add(notices, notices.name)
