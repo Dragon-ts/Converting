@@ -1,0 +1,11 @@
+/target/
+.idea/
+.DS_Store
+.gradle/
+/apps/android/build/
+/apps/android/local.properties
+/apps/android/src/main/jniLibs/
+*.jks
+*.keystore
+*.p12
+/dist/

@@ -1,0 +1,11 @@
+[package]
+name = "converting-android"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+converting-core.workspace = true
+converting-text.workspace = true

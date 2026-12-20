@@ -1,0 +1,8 @@
+[package]
+name = "converting-text"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+converting-core.workspace = true

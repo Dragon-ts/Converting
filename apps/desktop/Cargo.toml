@@ -1,0 +1,11 @@
+[package]
+name = "converting"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+converting-core.workspace = true
+converting-platform.workspace = true
+converting-text.workspace = true
+converting-ui.workspace = true

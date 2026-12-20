@@ -1,0 +1,14 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/platform", "crates/converters/*", "ui", "apps/desktop", "apps/android"]
+default-members = ["apps/desktop"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+converting-core = { path = "crates/core" }
+converting-platform = { path = "crates/platform" }
+converting-text = { path = "crates/converters/text" }
+converting-ui = { path = "ui" }
