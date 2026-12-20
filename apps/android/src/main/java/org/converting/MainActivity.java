@@ -3,6 +3,8 @@ package org.converting;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Intent;
+import android.net.Uri;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
@@ -21,7 +23,10 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -41,6 +46,12 @@ public final class MainActivity extends Activity {
     private TextView status;
     private Button clear, copy, convert;
     private boolean busy;
+    private static final int OPEN = 1, CREATE = 2;
+    private AudioJob audio;
+    private ScrollView audioPage;
+    private TextView audioStatus, filename;
+    private Spinner formats;
+    private Button pick, start, cancel;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -72,8 +83,11 @@ public final class MainActivity extends Activity {
             }
         };
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setBackgroundColor(page);
-        configureWindow(layout, dark, page);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(page);
+        configureWindow(root, dark, page);
+        root.addView(layout, new LinearLayout.LayoutParams(-1, 0, 1));
         layout.addView(title);
 
         editor = new EditText(this);
@@ -110,7 +124,88 @@ public final class MainActivity extends Activity {
         actions.addView(copy, middle);
         actions.addView(convert, new LinearLayout.LayoutParams(0, -1, 1.7f));
         layout.addView(actions, new LinearLayout.LayoutParams(-1, dp(50)));
-        setContentView(layout);
+        audioPage = new ScrollView(this);
+        root.addView(audioPage, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout panelAudio = new LinearLayout(this);
+        panelAudio.setOrientation(LinearLayout.VERTICAL);
+        audioPage.addView(panelAudio);
+        audioStatus = new TextView(this);
+        audioStatus.setTextColor(muted);
+        audioStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        audioStatus.setPadding(0, dp(14), 0, dp(14));
+        if (Build.VERSION.SDK_INT >= 24) {
+            audio = (AudioJob) getLastNonConfigurationInstance();
+            if (audio == null) audio = new AudioJob(this);
+            TextView heading = new TextView(this);
+            heading.setText("音频转换");
+            heading.setTextColor(ink);
+            heading.setTypeface(Typeface.DEFAULT_BOLD);
+            heading.setTextSize(24);
+            heading.setPadding(0, dp(12), 0, dp(18));
+            panelAudio.addView(heading);
+            pick = button("选择音频或视频", accent, soft);
+            panelAudio.addView(pick, -1, dp(50));
+            filename = new TextView(this);
+            filename.setTextColor(muted);
+            filename.setPadding(0, dp(12), 0, dp(24));
+            panelAudio.addView(filename);
+            TextView label = new TextView(this);
+            label.setText("输出格式");
+            label.setTextColor(ink);
+            panelAudio.addView(label);
+            formats = new Spinner(this);
+            formats.setId(android.R.id.list);
+            formats.setContentDescription("输出格式");
+            panelAudio.addView(formats, -1, dp(54));
+            LinearLayout controls = new LinearLayout(this);
+            cancel = button("取消", muted, page);
+            start = button("转换", dark ? 0xff10382c : 0xffffffff, accent);
+            controls.addView(cancel, new LinearLayout.LayoutParams(0, -1, 1));
+            controls.addView(start, new LinearLayout.LayoutParams(0, -1, 2));
+            panelAudio.addView(controls, -1, dp(50));
+            pick.setOnClickListener(v -> {
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), OPEN);
+                } catch (android.content.ActivityNotFoundException e) {
+                    audioStatus.setText("没有可用的文件选择器");
+                }
+            });
+            start.setOnClickListener(v -> audio.convert((AudioJob.Format) formats.getSelectedItem()));
+            cancel.setOnClickListener(v -> audio.cancel());
+            refreshAudio();
+        } else {
+            audioStatus.setText("音频转换需要 Android 7.0 或更高版本，文本转换仍可使用。");
+        }
+        panelAudio.addView(audioStatus);
+
+        LinearLayout nav = new LinearLayout(this);
+        Button textTab = button("文本", accent, page);
+        Button audioTab = button("音频", accent, page);
+        nav.addView(textTab, new LinearLayout.LayoutParams(0, -1, 1));
+        nav.addView(audioTab, new LinearLayout.LayoutParams(0, -1, 1));
+        LinearLayout.LayoutParams bar = new LinearLayout.LayoutParams(-1, dp(48));
+        bar.topMargin = dp(8);
+        root.addView(nav, bar);
+        View.OnClickListener switchTab = tab -> {
+            boolean showAudio = tab == audioTab;
+            layout.setVisibility(showAudio ? View.GONE : View.VISIBLE);
+            audioPage.setVisibility(showAudio ? View.VISIBLE : View.GONE);
+            textTab.setSelected(!showAudio);
+            audioTab.setSelected(showAudio);
+            textTab.setTextColor(showAudio ? muted : accent);
+            audioTab.setTextColor(showAudio ? accent : muted);
+            textTab.setTypeface(showAudio ? Typeface.DEFAULT : Typeface.DEFAULT_BOLD);
+            audioTab.setTypeface(showAudio ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            if (showAudio) {
+                getSystemService(InputMethodManager.class).hideSoftInputFromWindow(editor.getWindowToken(), 0);
+                if (audio != null) audio.probe();
+            }
+        };
+        textTab.setOnClickListener(switchTab);
+        audioTab.setOnClickListener(switchTab);
+        setContentView(root);
+        switchTab.onClick(state != null && state.getBoolean("audio") ? audioTab : textTab);
 
         editor.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -132,6 +227,74 @@ public final class MainActivity extends Activity {
         });
         convert.setOnClickListener(view -> convertText());
         updateActions();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putBoolean("audio", audioPage.getVisibility() == View.VISIBLE);
+        super.onSaveInstanceState(state);
+    }
+
+    @Override public Object onRetainNonConfigurationInstance() { return audio; }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (audio != null) {
+            audio.listener = this::refreshAudio;
+            refreshAudio();
+        }
+    }
+
+    @Override protected void onPause() {
+        if (audio != null) audio.listener = null;
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        if (audio != null && !isChangingConfigurations()) audio.cancel();
+        super.onDestroy();
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (audio == null) return;
+        Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+        if (request == OPEN && uri != null && "content".equals(uri.getScheme())) {
+            audio.input = uri;
+            audio.message = "将提取第一条音轨";
+        } else if (request == CREATE) {
+            audio.save(uri);
+        }
+    }
+
+    private void refreshAudio() {
+        if (isFinishing() || isDestroyed()) return;
+        if (formats.getAdapter() == null && !audio.formats.isEmpty()) {
+            ArrayAdapter<AudioJob.Format> adapter = new ArrayAdapter<>(this,
+                    android.R.layout.simple_spinner_item, audio.formats);
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            formats.setAdapter(adapter);
+        }
+        boolean idle = audio.phase == AudioJob.Phase.IDLE && !audio.formats.isEmpty();
+        filename.setText(audio.input == null ? "未选择文件" : audio.input.getLastPathSegment());
+        pick.setEnabled(idle);
+        formats.setEnabled(idle);
+        start.setEnabled(idle && audio.input != null);
+        cancel.setEnabled(audio.phase == AudioJob.Phase.CONVERTING);
+        for (Button button : new Button[]{pick, start, cancel}) {
+            button.setAlpha(button.isEnabled() ? 1f : 0.45f);
+        }
+        audioStatus.setText(audio.message);
+        if (audio.phase == AudioJob.Phase.READY && audio.listener != null) {
+            audio.phase = AudioJob.Phase.PICKING;
+            try {
+                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType(audio.output.mime)
+                        .putExtra(Intent.EXTRA_TITLE, "converted." + audio.output.extension), CREATE);
+            } catch (android.content.ActivityNotFoundException e) {
+                audio.cancel();
+                audioStatus.setText("没有可用的文件选择器");
+            }
+        }
     }
 
     private void configureWindow(View layout, boolean dark, int page) {

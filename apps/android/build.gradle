@@ -5,6 +5,7 @@ plugins {
 android {
     namespace 'org.converting'
     compileSdk 35
+    sourceSets.main.assets.srcDir '../../crates/converters/audio/profiles'
 
     defaultConfig {
         applicationId 'org.converting'
@@ -19,4 +20,8 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    implementation 'dev.ffmpegkit-maintained:ffmpeg-kit-audio:8.1.9'
 }

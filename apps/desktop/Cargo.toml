@@ -5,6 +5,7 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+converting-audio.workspace = true
 converting-core.workspace = true
 converting-platform.workspace = true
 converting-text.workspace = true

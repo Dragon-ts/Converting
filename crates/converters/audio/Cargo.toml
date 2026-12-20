@@ -1,0 +1,8 @@
+[package]
+name = "converting-audio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+converting-core.workspace = true

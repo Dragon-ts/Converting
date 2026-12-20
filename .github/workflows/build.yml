@@ -44,6 +44,11 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      - name: Round-trip supported audio formats
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          cargo test --locked -p converting-audio --test roundtrip -- --ignored --nocapture
 
   desktop:
     needs: check
@@ -110,7 +115,9 @@ jobs:
           gradle -p apps/android -PversionName="$VERSION" -PversionCode="$GITHUB_RUN_NUMBER" "assemble$MODE"
           mkdir dist
           cp apps/android/build/outputs/apk/"${MODE,,}"/*.apk "dist/${MODE,,}.apk"
-          unzip -t dist/*.apk lib/arm64-v8a/libconverting_android.so
+          for entry in lib/arm64-v8a/{libconverting_android,libffmpegkit,libavcodec}.so assets/formats.tsv; do
+            unzip -t dist/*.apk "$entry"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: android-${{ env.MODE }}
@@ -176,7 +183,7 @@ jobs:
           sha256sum -c SHA256SUMS
           {
             echo "Commit: $GITHUB_SHA · Build: $GITHUB_RUN_ID · Android versionCode: $GITHUB_RUN_NUMBER"
-            echo 'UTF-8 换行转换。桌面为图形界面及命令行程序，Android 为已签名 ARM64 APK。'
+            echo '文本与音频转换。桌面音频需安装 FFmpeg，Android ARM64 内置音频引擎（Android 7.0+）。'
             echo '下载对应平台文件后使用 SHA256SUMS 校验。'
             echo '```'
             wc -c "${files[@]}"

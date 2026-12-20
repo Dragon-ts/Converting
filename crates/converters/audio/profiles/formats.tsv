@@ -1,0 +1,16 @@
+mp3	MP3	mp3	audio/mpeg	libmp3lame	mp3	-q:a 2 -ac 2
+flac	FLAC	flac	audio/flac	flac	flac	-compression_level 5
+wav	WAV · PCM 16-bit	wav	audio/wav	pcm_s16le	wav	-rf64 auto
+m4a	M4A · AAC	m4a	audio/mp4	aac	ipod	-b:a 192k -ac 2
+opus	Opus	opus	audio/ogg	libopus	opus	-b:a 128k -ac 2
+ogg	OGG · Vorbis	ogg	audio/ogg	libvorbis	ogg	-q:a 6 -ac 2
+aac	AAC · ADTS	aac	audio/aac	aac	adts	-b:a 192k -ac 2
+alac	M4A · ALAC	m4a	audio/mp4	alac	ipod	-compression_level 2
+aiff	AIFF	aiff	audio/aiff	pcm_s16be	aiff	-sample_fmt s16
+wma	WMA	wma	audio/x-ms-wma	wmav2	asf	-b:a 192k -ac 2 -ar 44100
+wv	WavPack	wv	audio/x-wavpack	wavpack	wv	-compression_level 2
+ac3	AC-3	ac3	audio/ac3	ac3	ac3	-b:a 384k -ar 48000
+eac3	E-AC-3	eac3	audio/eac3	eac3	eac3	-b:a 384k -ar 48000
+caf	CAF · PCM	caf	audio/x-caf	pcm_s16le	caf	-sample_fmt s16
+au	AU	au	audio/basic	pcm_s16be	au	-sample_fmt s16
+amr	AMR-NB	amr	audio/amr	libopencore_amrnb	amr	-ac 1 -ar 8000 -b:a 12.2k

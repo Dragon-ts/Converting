@@ -4,7 +4,7 @@ members = ["crates/core", "crates/platform", "crates/converters/*", "ui", "apps/
 default-members = ["apps/desktop"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 
 edition = "2024"
 rust-version = "1.88"
@@ -13,6 +13,7 @@ rust-version = "1.88"
 strip = true
 
 [workspace.dependencies]
+converting-audio = { path = "crates/converters/audio" }
 converting-core = { path = "crates/core" }
 converting-platform = { path = "crates/platform" }
 converting-text = { path = "crates/converters/text" }

@@ -512,8 +512,9 @@ dependencies = [
 
 [[package]]
 name = "converting"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
+ "converting-audio",
  "converting-core",
  "converting-platform",
  "converting-text",
@@ -524,30 +525,37 @@ dependencies = [
 
 [[package]]
 name = "converting-android"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "converting-core",
  "converting-text",
 ]
 
 [[package]]
+name = "converting-audio"
+version = "0.3.0"
+dependencies = [
+ "converting-core",
+]
+
+[[package]]
 name = "converting-core"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "converting-platform"
-version = "0.2.0"
+version = "0.3.0"
 
 [[package]]
 name = "converting-text"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "converting-core",
 ]
 
 [[package]]
 name = "converting-ui"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "converting-core",
 ]

@@ -2,11 +2,22 @@
 
 Converting 是一个用 Rust 构建的跨平台转换工具，目标是让用户通过简洁的图形界面完成不同类型的转换，同时保持较小的安装体积。
 
-Windows、Linux、macOS 直接运行 `converting` 即可打开窗口。粘贴文本后点击「转换为 LF」并复制，或切换到「文件」选择或拖入一个 UTF-8 文件，另存为新文件。Android ARM64 提供文本编辑、转换和复制，暂不支持选文件。
+Windows、Linux、macOS 直接运行 `converting` 即可打开窗口。粘贴文本后点击「转换为 LF」并复制，或切换到「文件」选择或拖入一个 UTF-8 文件，另存为新文件。Android ARM64 的文本页支持编辑、转换和复制。底栏可在「文本」与「音频」间切换。以下为开发版说明，已发布的 0.2.0 仅支持文本。
 
 ![桌面文本转换窗口](docs/desktop.png)
 
 桌面需支持 OpenGL。Linux 需要图形会话、libxkbcommon（X11 还需 libxkbcommon-x11）和文件选择门户，建议安装 Noto CJK 中文字体；未找到适用中文字体时使用英文界面。
+
+## 音频转换
+
+![音频转换窗口](docs/audio.png)
+
+选择或拖入单个本地音频或视频，选择目标格式后转换并另存。仅读取第一条音轨，不复制封面、章节和原文件标签。支持取消。桌面端 CLI 的双路径用法仍仅转换文本。
+
+- 桌面需单独安装 [FFmpeg](https://ffmpeg.org/download.html)，将可执行文件放入 PATH 后重启应用，或设置 `CONVERTING_FFMPEG` 为可执行文件的绝对路径。桌面包不附带 FFmpeg。
+- Android 7.0+ 使用系统文件选择器，内置 [FFmpegKit Audio 8.1.9](https://github.com/ffmpegkit-maintained/ffmpeg)（LGPL，ARM64 原生库解压后约 21 MB）。需预留输入和输出的缓存空间。保存时请选择支持随机访问的新文件。Android 6.0 仅支持文本。
+- 输出预设：MP3、FLAC、WAV、M4A（AAC / ALAC）、Opus、OGG Vorbis、AAC、AIFF、WMA、WavPack、AC-3、E-AC-3、CAF、AU、AMR-NB。列表取决于实际编码器和封装器。输入还可尝试 APE、MP4、MKV、WebM 等，不支持加密媒体和网络播放列表。
+- [预设表](crates/converters/audio/profiles/formats.tsv) 定义采样精度、声道和码率；部分格式会转成立体声或单声道。转为无损格式不能恢复已经丢失的音质。
 
 ## 快速运行
 
@@ -16,6 +27,8 @@ Windows、Linux、macOS 直接运行 `converting` 即可打开窗口。粘贴文
 cargo run --locked
 cargo run --locked -- tests/fixtures/lines.txt output.txt
 cargo test --workspace --locked
+# 安装 FFmpeg 后，测试所有可用预设的编码与回读
+cargo test --locked -p converting-audio --test roundtrip -- --ignored --nocapture
 ```
 
 示例将 UTF-8 文本的 CRLF、CR 统一为 LF。输出必须是新文件，所在文件系统需支持硬链接。
@@ -24,6 +37,7 @@ cargo test --workspace --locked
 
 - `crates/core`：转换接口、同步任务执行、字节进度和协作式取消。
 - `crates/converters/text`：示例转换器。新增类型时在 `crates/converters/` 下创建独立 crate，实现 `Converter`，再由应用入口接入。
+- `crates/converters/audio`：共享音频预设和桌面 FFmpeg 适配器，需要可随机访问的本地文件。
 - `crates/platform`：本地文件读写及临时文件清理。
 - `ui`：与 GUI 框架无关的能力和进度展示模型。
 - `apps/desktop`：图形与命令行入口。eframe（MIT / Apache-2.0）提供窗口及渲染，rfd（MIT）提供文件选择；二者只在桌面端使用，增加数 MB 包体积。发布包附 `THIRD-PARTY.txt`。
