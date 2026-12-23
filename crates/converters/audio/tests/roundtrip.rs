@@ -16,6 +16,12 @@ fn roundtrip_every_advertised_profile() -> io::Result<()> {
             .success()
     );
     let profiles = available()?;
+    if std::env::var_os("CONVERTING_REQUIRE_ALL").is_some() {
+        assert_eq!(
+            profiles.len(),
+            include_str!("../profiles/formats.tsv").lines().count()
+        );
+    }
     let wav = *profiles.iter().find(|p| p.extension == "wav").unwrap();
     let mut task = Task {
         cancellation: Default::default(),

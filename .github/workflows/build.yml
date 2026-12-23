@@ -50,8 +50,22 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg
           cargo test --locked -p converting-audio --test roundtrip -- --ignored --nocapture
 
-  desktop:
+  windows-media:
     needs: check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+      - run: sudo apt-get update -qq && sudo apt-get install -y g++-mingw-w64-x86-64
+      - run: bash scripts/build-media.sh windows-x86_64 > media.log 2>&1 || { tail -100 media.log; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-media
+          path: target/media/windows-x86_64
+
+  desktop:
+    needs: [check, windows-media]
     strategy:
       fail-fast: false
       matrix:
@@ -76,6 +90,23 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked --target ${{ matrix.target }} -- -D warnings
       - run: cargo test --workspace --locked --target ${{ matrix.target }}
       - run: cargo build --release --locked -p converting --target ${{ matrix.target }}
+      - uses: actions/download-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: windows-media
+          path: target/media/windows-x86_64
+      - name: Build audio engine
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          cmd=(bash)
+          if [[ '${{ matrix.platform }}' == macos-x86_64 ]]; then cmd=(arch -x86_64 /bin/bash); fi
+          "${cmd[@]}" scripts/build-media.sh '${{ matrix.platform }}' > media.log 2>&1 || { tail -100 media.log; exit 1; }
+      - name: Bundle corresponding media sources
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist
+          tar czf dist/Converting-${{ needs.check.outputs.version }}-media-sources.tar.gz scripts/build-media.sh scripts/media-sources.txt target/media-src
       - name: Smoke test and package desktop app
         run: python scripts/package.py ${{ matrix.target }} ${{ matrix.platform }}
       - uses: actions/upload-artifact@v4
@@ -86,6 +117,7 @@ jobs:
 
   android:
     needs: check
+    if: needs.check.outputs.version != '0.3.1'
     runs-on: ubuntu-24.04
     env:
       NDK: 28.2.13676358
@@ -161,6 +193,9 @@ jobs:
 
   draft:
     needs: [check, desktop, sign]
+    if: >-
+      !cancelled() && needs.check.outputs.release == 'true' && needs.desktop.result == 'success' &&
+      (needs.sign.result == 'success' || needs.check.outputs.version == '0.3.1')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -178,12 +213,14 @@ jobs:
           VERSION: ${{ needs.check.outputs.version }}
         run: |
           set -euo pipefail
-          files=(Converting-"$VERSION"-{windows-x86_64.zip,linux-x86_64.tar.gz,macos-arm64.tar.gz,macos-x86_64.tar.gz,android-arm64-v8a.apk})
+          files=(Converting-"$VERSION"-{windows-x86_64.zip,linux-x86_64.tar.gz,macos-arm64.tar.gz,macos-x86_64.tar.gz,media-sources.tar.gz})
+          if [[ $VERSION != 0.3.1 ]]; then files+=("Converting-$VERSION-android-arm64-v8a.apk"); fi
           sha256sum "${files[@]}" > SHA256SUMS
           sha256sum -c SHA256SUMS
           {
-            echo "Commit: $GITHUB_SHA · Build: $GITHUB_RUN_ID · Android versionCode: $GITHUB_RUN_NUMBER"
-            echo '文本与音频转换。桌面音频需安装 FFmpeg，Android ARM64 内置音频引擎（Android 7.0+）。'
+            echo "Commit: $GITHUB_SHA · Build: $GITHUB_RUN_ID"
+            if [[ $VERSION != 0.3.1 ]]; then echo "Android versionCode: $GITHUB_RUN_NUMBER"; fi
+            echo '桌面包已包含 FFmpeg 音频组件，解压时请保留 media 目录。'
             echo '下载对应平台文件后使用 SHA256SUMS 校验。'
             echo '```'
             wc -c "${files[@]}"

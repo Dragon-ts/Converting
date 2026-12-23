@@ -49,6 +49,14 @@ fn executable() -> io::Result<PathBuf> {
         }
         return Ok(path);
     }
+    if let Some(bin) = env::current_exe()?.parent() {
+        let bundled = bin
+            .join("media")
+            .join(format!("ffmpeg{}", env::consts::EXE_SUFFIX));
+        if bundled.is_file() {
+            return Ok(bundled);
+        }
+    }
     let path = env::var_os("PATH").unwrap_or_default();
     let dirs = env::split_paths(&path).filter(|dir| dir.is_absolute());
     #[cfg(target_os = "macos")]

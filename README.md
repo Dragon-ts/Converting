@@ -14,7 +14,7 @@ Windows、Linux、macOS 直接运行 `converting` 即可打开窗口。粘贴文
 
 选择或拖入单个本地音频或视频，选择目标格式后转换并另存。仅读取第一条音轨，不复制封面、章节和原文件标签。支持取消。桌面端 CLI 的双路径用法仍仅转换文本。
 
-- 桌面需单独安装 [FFmpeg](https://ffmpeg.org/download.html)，将可执行文件放入 PATH 后重启应用，或设置 `CONVERTING_FFMPEG` 为可执行文件的绝对路径。桌面包不附带 FFmpeg。
+- 0.3.1 仅更新桌面，Android 请使用 0.3.0。桌面包内置精简版 FFmpeg 8.1.4（LGPLv3+），请完整解压并保留 `media` 目录。查找顺序为 `CONVERTING_FFMPEG` 绝对路径、程序旁的 `media/ffmpeg`（Windows 为 `ffmpeg.exe`）、系统 PATH。开发时可自行安装 [FFmpeg](https://ffmpeg.org/download.html)。独立引擎可替换，许可证见 `media/licenses`；同版 Release 的 `media-sources.tar.gz` 提供对应源码与构建脚本，解压后使用 `bash scripts/build-media.sh linux-x86_64` 等命令重建，其他目标见工作流。
 - Android 7.0+ 使用系统文件选择器，内置 [FFmpegKit Audio 8.1.9](https://github.com/ffmpegkit-maintained/ffmpeg)（LGPL，ARM64 原生库解压后约 21 MB）。需预留输入和输出的缓存空间。保存时请选择支持随机访问的新文件。Android 6.0 仅支持文本。
 - 输出预设：MP3、FLAC、WAV、M4A（AAC / ALAC）、Opus、OGG Vorbis、AAC、AIFF、WMA、WavPack、AC-3、E-AC-3、CAF、AU、AMR-NB。列表取决于实际编码器和封装器。输入还可尝试 APE、MP4、MKV、WebM 等，不支持加密媒体和网络播放列表。
 - [预设表](crates/converters/audio/profiles/formats.tsv) 定义采样精度、声道和码率；部分格式会转成立体声或单声道。转为无损格式不能恢复已经丢失的音质。
@@ -54,10 +54,10 @@ cargo test --locked -p converting-audio --test roundtrip -- --ignored --nocaptur
 3. 确认 `main` 构建通过，按 [项目规范](CONTRIBUTING.md) 完成版本、锁文件、变更记录及各端验证。在已推送的发布提交上执行：
 
 ```sh
-git tag -a v0.3.0 -m "Release v0.3.0"
-git push origin v0.3.0
+git tag -a v0.3.1 -m "Release v0.3.1"
+git push origin v0.3.1
 ```
 
-仅推送与根版本匹配的附注标签会进入发布流程。工作流签名并验证 APK，汇总五个文件，生成 `SHA256SUMS` 并创建草稿。人工核对产物、补充发布说明后再公开。不要移动标签。Android `versionCode` 使用此工作流的 `github.run_number`，重试沿用同一编号；按顺序发布，不要删除重建工作流，迁移时须确保新编号高于历史最大值。
+仅推送与根版本匹配的附注标签会进入发布流程。工作流在包含 Android 的版本签名并验证 APK，汇总各端文件及音频引擎源码，生成 `SHA256SUMS` 并创建草稿。人工核对产物、补充发布说明后再公开。不要移动标签。Android `versionCode` 使用此工作流的 `github.run_number`，重试沿用同一编号；按顺序发布，不要删除重建工作流，迁移时须确保新编号高于历史最大值。
 
 Android 构建使用 JDK 17、Gradle 8.11.1、AGP 8.9.2、SDK 35 和 NDK r28c。先将 Rust ARM64 动态库放入 `apps/android/src/main/jniLibs/arm64-v8a/`，再按工作流传入 `-PversionName` 和 `-PversionCode` 构建。Gradle 和 AGP 仅为构建工具，不随 APK 分发；Android 不依赖桌面 GUI 库。
