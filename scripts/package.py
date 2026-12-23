@@ -14,20 +14,13 @@ target, platform = sys.argv[1:]
 version = tomllib.loads(Path('Cargo.toml').read_text())['workspace']['package']['version']
 windows = platform.startswith('windows-')
 binary = Path('target', target, 'release', 'converting.exe' if windows else 'converting')
-with tempfile.TemporaryDirectory() as directory:
-    source = Path(directory, 'input.txt')
-    dest = Path(directory, 'output.txt')
-    source.write_bytes(b'a\r\nb\rc')
-    subprocess.run([binary, source, dest], check=True)
-    if dest.read_bytes() != b'a\nb\nc':
-        raise RuntimeError('Unexpected conversion output')
-    dest.write_bytes(b'protected')
-    if subprocess.run([binary, source, dest]).returncode == 0 or dest.read_bytes() != b'protected':
-        raise RuntimeError('Existing output was not protected')
-    source.write_bytes(b'\xff')
-    dest.unlink()
-    if subprocess.run([binary, source, dest]).returncode == 0 or list(Path(directory).iterdir()) != [source]:
-        raise RuntimeError('Invalid input was accepted or output leaked')
+result = subprocess.run([binary, '--version'], check=True, capture_output=True, text=True)
+if f'Converting {version}' not in result.stdout:
+    raise RuntimeError('Unexpected version output')
+if subprocess.run([binary, '--help']).returncode != 0:
+    raise RuntimeError('Help command failed')
+if subprocess.run([binary, '--not-a-flag']).returncode == 0:
+    raise RuntimeError('Unknown arguments were accepted')
 
 # Keep the crate notices and bundled font licenses with each desktop build.
 metadata = json.loads(subprocess.check_output([
@@ -49,12 +42,13 @@ with notices.open('w', encoding='utf-8') as output:
 media = Path('target', 'media', platform)
 engine = media / ('ffmpeg.exe' if windows else 'ffmpeg')
 subprocess.run([engine, '-version'], check=True)
-if not any((media / 'licenses').rglob('COPYING.LGPLv3')):
+if not any((media / 'licenses').rglob('COPYING.GPLv3')):
     raise RuntimeError('Missing FFmpeg notices')
 env = dict(os.environ, PATH=str(media.resolve()) + os.pathsep + os.environ['PATH'],
            CONVERTING_FFMPEG=str(engine.resolve()), CONVERTING_REQUIRE_ALL='1')
-subprocess.run(['cargo', 'test', '--locked', '--target', target, '-p', 'converting-audio',
-                '--test', 'roundtrip', '--', '--ignored', '--nocapture'], check=True, env=env)
+for crate in ('converting-audio', 'converting-video'):
+    subprocess.run(['cargo', 'test', '--locked', '--target', target, '-p', crate,
+                    '--test', 'roundtrip', '--', '--ignored', '--nocapture'], check=True, env=env)
 Path('dist').mkdir(exist_ok=True)
 base = f'dist/Converting-{version}-{platform}'
 if windows:
@@ -63,7 +57,8 @@ if windows:
         archive.write(notices, notices.name)
         for path in media.rglob('*'):
             if path.is_file():
-                archive.write(path, Path('media') / path.relative_to(media))
+                arcname = (Path('media') / path.relative_to(media)).as_posix()
+                archive.write(path, arcname)
 else:
     with tarfile.open(base + '.tar.gz', 'w:gz') as archive:
         archive.add(binary, binary.name)

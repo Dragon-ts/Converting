@@ -28,27 +28,39 @@ import java.util.List;
 import java.util.Set;
 
 // Retained across configuration changes. Only the resumed activity listens for updates.
-final class AudioJob {
-    private static final String DEMUXERS = "aac,ac3,eac3,flac,mp3,ogg,wav,aiff,asf,ape,wv,tta,amr,"
-            + "caf,au,mpc,mpc8,mov,matroska,webm,mp4,m4a,3gp,3g2,mj2,flv,avi,mpeg,mpegts,dts,"
+final class MediaJob {
+    private static final String DEMUXERS = "aac,ac3,eac3,flac,flv,mp3,ogg,wav,aiff,asf,ape,wv,tta,amr,"
+            + "caf,au,mpc,mpc8,mov,matroska,webm,mp4,m4a,3gp,3g2,mj2,avi,mpeg,mpegts,dts,"
             + "dsf,dsdiff,tak,alac,ac4,rm,loas,w64,sox,opus,spdif,oma,mka,mlp,truehd";
 
     static final class Format {
-        final String label, extension, mime, encoder, muxer, extra;
+        final String label, extension, mime, encoder, videoEncoder, audioEncoder, muxer, extra;
 
-        Format(String[] row) {
+        Format(String[] row, boolean video) {
             label = row[1];
             extension = row[2];
             mime = row[3];
-            encoder = row[4];
-            muxer = row[5];
-            extra = row.length > 6 ? row[6].trim() : "";
+            if (video) {
+                encoder = null;
+                videoEncoder = row[4];
+                audioEncoder = row[5];
+                muxer = row[6];
+                extra = row.length > 7 ? row[7].trim() : "";
+            } else {
+                encoder = row[4];
+                videoEncoder = null;
+                audioEncoder = null;
+                muxer = row[5];
+                extra = row.length > 6 ? row[6].trim() : "";
+            }
         }
 
         @Override public String toString() { return label; }
     }
 
     enum Phase { NEW, PROBING, IDLE, CONVERTING, READY, PICKING, SAVING }
+    final boolean video;
+    final String asset;
     Phase phase = Phase.NEW;
     String message = "";
     List<Format> formats = new ArrayList<>();
@@ -61,8 +73,10 @@ final class AudioJob {
     private volatile FFmpegSession session;
     private File result;
 
-    AudioJob(Context context) {
+    MediaJob(Context context, boolean video) {
         app = context.getApplicationContext();
+        this.video = video;
+        asset = video ? "video-formats.tsv" : "formats.tsv";
     }
 
     private void update(Phase next, String text) {
@@ -76,25 +90,33 @@ final class AudioJob {
         update(Phase.PROBING, "正在检测可用格式…");
         new Thread(() -> {
             try {
-                Set<String> encoders = available("-encoders", "A");
+                Set<String> audioEncoders = available("-encoders", "A");
+                Set<String> videoEncoders = video ? available("-encoders", "V") : audioEncoders;
                 Set<String> muxers = available("-muxers", "E", "DE");
                 List<Format> supported = new ArrayList<>();
                 try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                        app.getAssets().open("formats.tsv"), StandardCharsets.UTF_8))) {
+                        app.getAssets().open(asset), StandardCharsets.UTF_8))) {
                     String line;
                     while ((line = reader.readLine()) != null) {
                         String[] row = line.split("\t", -1);
-                        if (row.length >= 6 && encoders.contains(row[4]) && muxers.contains(row[5])) {
-                            supported.add(new Format(row));
-                        }
+                        if (row.length < 6) continue;
+                        boolean ok = video
+                                ? row.length >= 7 && videoEncoders.contains(row[4])
+                                        && audioEncoders.contains(row[5]) && muxers.contains(row[6])
+                                : audioEncoders.contains(row[4]) && muxers.contains(row[5]);
+                        if (ok) supported.add(new Format(row, video));
                     }
                 }
                 main.post(() -> {
                     formats = supported;
-                    update(Phase.IDLE, formats.isEmpty() ? "没有可用的输出格式" : "将提取第一条音轨");
+                    if (formats.isEmpty()) {
+                        update(Phase.IDLE, "没有可用的输出格式");
+                    } else {
+                        update(Phase.IDLE, video ? "将转换第一条视频轨和音轨" : "将提取第一条音轨");
+                    }
                 });
             } catch (Exception | LinkageError e) {
-                main.post(() -> update(Phase.IDLE, "无法加载音频组件或格式列表"));
+                main.post(() -> update(Phase.IDLE, "无法加载音视频组件或格式列表"));
             }
         }).start();
     }
@@ -121,16 +143,24 @@ final class AudioJob {
             File source = null, target = null;
             boolean success = false;
             try {
-                source = File.createTempFile("audio-in", null, app.getCacheDir());
+                source = File.createTempFile(video ? "video-in" : "audio-in", null, app.getCacheDir());
                 try (InputStream in = app.getContentResolver().openInputStream(input);
                      OutputStream out = new FileOutputStream(source)) {
                     copy(in, out);
                 }
-                target = File.createTempFile("audio-out", null, app.getCacheDir());
+                target = File.createTempFile(video ? "video-out" : "audio-out", null, app.getCacheDir());
                 // -y applies only to the empty private file just allocated above.
                 List<String> args = new ArrayList<>(Arrays.asList("-nostdin", "-y", "-loglevel", "error",
-                        "-xerror", "-abort_on", "empty_output", "-protocol_whitelist", "file", "-format_whitelist", DEMUXERS, "-i", source.getPath(),
-                        "-map", "0:a:0", "-vn", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1", "-c:a", format.encoder));
+                        "-xerror", "-abort_on", "empty_output", "-protocol_whitelist", "file",
+                        "-format_whitelist", DEMUXERS, "-i", source.getPath()));
+                if (video) {
+                    args.addAll(Arrays.asList("-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn",
+                            "-map_metadata", "-1", "-map_chapters", "-1",
+                            "-c:v", format.videoEncoder, "-c:a", format.audioEncoder));
+                } else {
+                    args.addAll(Arrays.asList("-map", "0:a:0", "-vn", "-sn", "-dn",
+                            "-map_metadata", "-1", "-map_chapters", "-1", "-c:a", format.encoder));
+                }
                 if (!format.extra.isEmpty()) args.addAll(Arrays.asList(format.extra.split("\\s+")));
                 args.addAll(Arrays.asList("-f", format.muxer, target.getPath()));
                 session = FFmpegSession.create(args.toArray(new String[0]));
@@ -149,11 +179,13 @@ final class AudioJob {
             main.post(() -> {
                 result = completed;
                 if (result == null) {
-                    update(Phase.IDLE, cancelled ? "已取消" : "转换失败，请检查音轨、格式和可用空间");
+                    update(Phase.IDLE, cancelled ? "已取消"
+                            : (video ? "转换失败，请检查视频轨、音轨、格式和可用空间"
+                                    : "转换失败，请检查音轨、格式和可用空间"));
                 } else if (cancelled) {
                     discard("已取消");
                 } else {
-                    update(Phase.READY, "转换完成，请新建文件");
+                    update(Phase.READY, video ? "转换完成，请为视频新建文件" : "转换完成，请新建文件");
                 }
             });
         }).start();

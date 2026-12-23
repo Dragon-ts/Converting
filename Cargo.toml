@@ -1,10 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/platform", "crates/converters/*", "ui", "apps/desktop", "apps/android"]
+members = ["crates/core", "crates/ffmpeg", "crates/platform", "crates/converters/*", "ui", "apps/desktop"]
 default-members = ["apps/desktop"]
 
 [workspace.package]
-version = "0.3.1"
+version = "0.4.0"
 
 edition = "2024"
 rust-version = "1.88"
@@ -15,6 +15,7 @@ strip = true
 [workspace.dependencies]
 converting-audio = { path = "crates/converters/audio" }
 converting-core = { path = "crates/core" }
+converting-ffmpeg = { path = "crates/ffmpeg" }
 converting-platform = { path = "crates/platform" }
-converting-text = { path = "crates/converters/text" }
 converting-ui = { path = "ui" }
+converting-video = { path = "crates/converters/video" }

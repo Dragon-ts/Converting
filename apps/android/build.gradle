@@ -5,13 +5,13 @@ plugins {
 android {
     namespace 'org.converting'
     compileSdk 35
-    sourceSets.main.assets.srcDir '../../crates/converters/audio/profiles'
+    sourceSets.main.assets.srcDirs = ['../../crates/converters/audio/profiles', '../../crates/converters/video/profiles']
 
     defaultConfig {
         applicationId 'org.converting'
-        minSdk 23
+        minSdk 24
         targetSdk 35
-        versionName = providers.gradleProperty('versionName').get()
+        versionName = providers.gradleProperty('versionName').getOrElse('0.4.0')
         versionCode = providers.gradleProperty('versionCode').getOrElse('1').toInteger()
         ndk { abiFilters 'arm64-v8a' }
     }
@@ -23,5 +23,5 @@ android {
 }
 
 dependencies {
-    implementation 'dev.ffmpegkit-maintained:ffmpeg-kit-audio:8.1.9'
+    implementation 'dev.ffmpegkit-maintained:ffmpeg-kit-full-gpl:8.1.9'
 }

@@ -1,0 +1,9 @@
+mp4-h264	MP4 · H.264 / AAC	mp4	video/mp4	libx264	aac	mp4	-crf 23 -preset medium -pix_fmt yuv420p -vf scale=trunc(iw/2)*2:trunc(ih/2)*2 -b:a 160k -ac 2 -movflags +faststart
+mp4-mpeg4	MP4 · MPEG-4 / AAC	mp4	video/mp4	mpeg4	aac	mp4	-q:v 5 -pix_fmt yuv420p -vf scale=trunc(iw/2)*2:trunc(ih/2)*2 -b:a 160k -ac 2 -movflags +faststart
+mkv-h264	MKV · H.264 / AAC	mkv	video/x-matroska	libx264	aac	matroska	-crf 23 -preset medium -pix_fmt yuv420p -vf scale=trunc(iw/2)*2:trunc(ih/2)*2 -b:a 160k -ac 2
+webm-vp9	WebM · VP9 / Opus	webm	video/webm	libvpx-vp9	libopus	webm	-crf 32 -b:v 0 -deadline good -cpu-used 2 -row-mt 1 -pix_fmt yuv420p -vf scale=trunc(iw/2)*2:trunc(ih/2)*2 -b:a 128k -ac 2
+mov-h264	MOV · H.264 / AAC	mov	video/quicktime	libx264	aac	mov	-crf 23 -preset medium -pix_fmt yuv420p -vf scale=trunc(iw/2)*2:trunc(ih/2)*2 -b:a 160k -ac 2 -movflags +faststart
+avi-mpeg4	AVI · MPEG-4 / MP3	avi	video/x-msvideo	mpeg4	libmp3lame	avi	-q:v 5 -pix_fmt yuv420p -vf scale=trunc(iw/2)*2:trunc(ih/2)*2 -b:a 192k -ac 2
+flv-h264	FLV · H.264 / AAC	flv	video/x-flv	libx264	aac	flv	-crf 23 -preset medium -pix_fmt yuv420p -vf scale=trunc(iw/2)*2:trunc(ih/2)*2 -b:a 128k -ac 2
+mpg-mpeg2	MPG · MPEG-2 / MP2	mpg	video/mpeg	mpeg2video	mp2	mpeg	-q:v 4 -pix_fmt yuv420p -vf scale=trunc(iw/2)*2:trunc(ih/2)*2 -b:a 192k -ac 2
+ts-h264	TS · H.264 / AAC	ts	video/mp2t	libx264	aac	mpegts	-crf 23 -preset medium -pix_fmt yuv420p -vf scale=trunc(iw/2)*2:trunc(ih/2)*2 -b:a 160k -ac 2

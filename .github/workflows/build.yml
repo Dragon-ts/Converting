@@ -44,11 +44,12 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
-      - name: Round-trip supported audio formats
+      - name: Round-trip supported media formats
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg
           cargo test --locked -p converting-audio --test roundtrip -- --ignored --nocapture
+          cargo test --locked -p converting-video --test roundtrip -- --ignored --nocapture
 
   windows-media:
     needs: check
@@ -57,7 +58,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.check.outputs.commit }}
-      - run: sudo apt-get update -qq && sudo apt-get install -y g++-mingw-w64-x86-64
+      - run: sudo apt-get update -qq && sudo apt-get install -y g++-mingw-w64-x86-64 nasm
       - run: bash scripts/build-media.sh windows-x86_64 > media.log 2>&1 || { tail -100 media.log; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
@@ -95,7 +96,14 @@ jobs:
         with:
           name: windows-media
           path: target/media/windows-x86_64
-      - name: Build audio engine
+      - name: Install nasm
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          if ! command -v nasm >/dev/null; then
+            if [[ ${{ runner.os }} == macOS ]]; then brew install nasm; else sudo apt-get update -qq && sudo apt-get install -y nasm; fi
+          fi
+      - name: Build media engine
         if: runner.os != 'Windows'
         shell: bash
         run: |
@@ -117,10 +125,8 @@ jobs:
 
   android:
     needs: check
-    if: needs.check.outputs.version != '0.3.1'
     runs-on: ubuntu-24.04
     env:
-      NDK: 28.2.13676358
       VERSION: ${{ needs.check.outputs.version }}
       MODE: ${{ (needs.check.outputs.release == 'true' || inputs.rebuild_tag != '') && 'Release' || 'Debug' }}
     steps:
@@ -134,20 +140,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Build ARM64 library
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK" 'platforms;android-35' 'build-tools;35.0.0'
-          rustup target add aarch64-linux-android
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_HOME/ndk/$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android23-clang"
-          cargo clippy --locked -p converting-android --target aarch64-linux-android -- -D warnings
-          cargo build --locked --release -p converting-android --target aarch64-linux-android
-          install -Dm644 target/aarch64-linux-android/release/libconverting_android.so apps/android/src/main/jniLibs/arm64-v8a/libconverting_android.so
       - name: Assemble APK
         run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
           gradle -p apps/android -PversionName="$VERSION" -PversionCode="$GITHUB_RUN_NUMBER" "assemble$MODE"
           mkdir dist
           cp apps/android/build/outputs/apk/"${MODE,,}"/*.apk "dist/${MODE,,}.apk"
-          for entry in lib/arm64-v8a/{libconverting_android,libffmpegkit,libavcodec}.so assets/formats.tsv; do
+          for entry in lib/arm64-v8a/{libffmpegkit,libavcodec}.so assets/formats.tsv assets/video-formats.tsv; do
             unzip -t dist/*.apk "$entry"
           done
       - uses: actions/upload-artifact@v4
@@ -195,7 +194,7 @@ jobs:
     needs: [check, desktop, sign]
     if: >-
       !cancelled() && needs.check.outputs.release == 'true' && needs.desktop.result == 'success' &&
-      (needs.sign.result == 'success' || needs.check.outputs.version == '0.3.1')
+      needs.sign.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -214,13 +213,13 @@ jobs:
         run: |
           set -euo pipefail
           files=(Converting-"$VERSION"-{windows-x86_64.zip,linux-x86_64.tar.gz,macos-arm64.tar.gz,macos-x86_64.tar.gz,media-sources.tar.gz})
-          if [[ $VERSION != 0.3.1 ]]; then files+=("Converting-$VERSION-android-arm64-v8a.apk"); fi
+          files+=("Converting-$VERSION-android-arm64-v8a.apk")
           sha256sum "${files[@]}" > SHA256SUMS
           sha256sum -c SHA256SUMS
           {
             echo "Commit: $GITHUB_SHA · Build: $GITHUB_RUN_ID"
-            if [[ $VERSION != 0.3.1 ]]; then echo "Android versionCode: $GITHUB_RUN_NUMBER"; fi
-            echo '桌面包已包含 FFmpeg 音频组件，解压时请保留 media 目录。'
+            echo "Android versionCode: $GITHUB_RUN_NUMBER"
+            echo '桌面包已包含 FFmpeg 音频与视频组件，解压时请保留 media 目录。'
             echo '下载对应平台文件后使用 SHA256SUMS 校验。'
             echo '```'
             wc -c "${files[@]}"

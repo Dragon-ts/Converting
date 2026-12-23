@@ -1,57 +1,66 @@
 package org.converting;
 
 import android.app.Activity;
-import android.content.ClipData;
-import android.content.ClipboardManager;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.net.Uri;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.ParcelFileDescriptor;
-import android.text.Editable;
-import android.text.InputType;
-import android.text.TextWatcher;
-import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
-import android.view.inputmethod.EditorInfo;
-import android.view.inputmethod.InputMethodManager;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Spinner;
-import android.widget.EditText;
-import android.widget.LinearLayout;
 import android.widget.TextView;
-import java.io.File;
-import java.io.IOException;
-import java.io.RandomAccessFile;
-import java.nio.charset.StandardCharsets;
 
 public final class MainActivity extends Activity {
-    static {
-        System.loadLibrary("converting_android");
+    private static final int OPEN_AUDIO = 1, CREATE_AUDIO = 2, OPEN_VIDEO = 3, CREATE_VIDEO = 4;
+
+    private MediaJob audio, video;
+    private Page audioPage, videoPage;
+    private Retained retained;
+    private int accent, muted;
+
+    private static final class Page {
+        final MediaJob job;
+        final ScrollView view;
+        final TextView status, filename;
+        final Spinner formats;
+        final Button pick, start, cancel;
+        final int openCode, createCode;
+
+        Page(MediaJob job, ScrollView view, TextView status, TextView filename, Spinner formats,
+             Button pick, Button start, Button cancel, int openCode, int createCode) {
+            this.job = job;
+            this.view = view;
+            this.status = status;
+            this.filename = filename;
+            this.formats = formats;
+            this.pick = pick;
+            this.start = start;
+            this.cancel = cancel;
+            this.openCode = openCode;
+            this.createCode = createCode;
+        }
     }
 
-    private static native boolean normalizeLf(int fd);
+    private static final class Retained {
+        final MediaJob audio, video;
 
-    private EditText editor;
-    private TextView status;
-    private Button clear, copy, convert;
-    private boolean busy;
-    private static final int OPEN = 1, CREATE = 2;
-    private AudioJob audio;
-    private ScrollView audioPage;
-    private TextView audioStatus, filename;
-    private Spinner formats;
-    private Button pick, start, cancel;
+        Retained(MainActivity activity) {
+            audio = new MediaJob(activity, false);
+            video = new MediaJob(activity, true);
+        }
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -60,239 +69,205 @@ public final class MainActivity extends Activity {
         if (dark) setTheme(android.R.style.Theme_Material_NoActionBar);
         super.onCreate(state);
         int page = dark ? 0xff121716 : 0xfff5f7f6;
-        int surface = dark ? 0xff1c2321 : 0xffffffff;
         int ink = dark ? 0xffedf4f1 : 0xff182722;
-        int muted = dark ? 0xffa5b5af : 0xff61716b;
-        int accent = dark ? 0xff8adac1 : 0xff176854;
+        muted = dark ? 0xffa5b5af : 0xff61716b;
+        accent = dark ? 0xff8adac1 : 0xff176854;
         int soft = dark ? 0xff263e36 : 0xffe0efe9;
 
-        TextView title = new TextView(this);
-        title.setText("换行符转换");
-        title.setTextSize(24);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(ink);
-        title.setPadding(0, dp(12), 0, dp(18));
+        Retained previous = (Retained) getLastNonConfigurationInstance();
+        retained = previous != null ? previous : new Retained(this);
+        audio = retained.audio;
+        video = retained.video;
 
-        LinearLayout layout = new LinearLayout(this) {
-            @Override
-            protected void onMeasure(int width, int height) {
-                // Leave room for editing when the landscape keyboard is open.
-                int available = MeasureSpec.getSize(height) - getPaddingTop() - getPaddingBottom();
-                title.setVisibility(available < dp(280) ? GONE : VISIBLE);
-                super.onMeasure(width, height);
-            }
-        };
-        layout.setOrientation(LinearLayout.VERTICAL);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(page);
         configureWindow(root, dark, page);
-        root.addView(layout, new LinearLayout.LayoutParams(-1, 0, 1));
-        layout.addView(title);
 
-        editor = new EditText(this);
-        editor.setId(android.R.id.edit);
-        editor.setHint("输入或粘贴文本");
-        editor.setTextColor(ink);
-        editor.setHintTextColor(muted);
-        editor.setTextSize(17);
-        editor.setLineSpacing(0, 1.18f);
-        editor.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        editor.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        editor.setGravity(Gravity.TOP | Gravity.START);
-        editor.setVerticalScrollBarEnabled(true);
-        editor.setPadding(dp(16), dp(14), dp(16), dp(14));
-        GradientDrawable panel = rounded(surface);
-        panel.setStroke(dp(1), dark ? 0xff35413d : 0xffdce5e1);
-        editor.setBackground(panel);
-        layout.addView(editor, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        status = new TextView(this);
-        status.setTextSize(13);
-        status.setTextColor(muted);
-        status.setPadding(dp(2), dp(9), 0, dp(12));
-        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        layout.addView(status);
-
-        LinearLayout actions = new LinearLayout(this);
-        clear = button("清空", muted, page);
-        copy = button("复制", accent, soft);
-        convert = button("转为 LF", dark ? 0xff10382c : 0xffffffff, accent);
-        actions.addView(clear, new LinearLayout.LayoutParams(0, -1, 1));
-        LinearLayout.LayoutParams middle = new LinearLayout.LayoutParams(0, -1, 1);
-        middle.setMargins(dp(8), 0, dp(12), 0);
-        actions.addView(copy, middle);
-        actions.addView(convert, new LinearLayout.LayoutParams(0, -1, 1.7f));
-        layout.addView(actions, new LinearLayout.LayoutParams(-1, dp(50)));
-        audioPage = new ScrollView(this);
-        root.addView(audioPage, new LinearLayout.LayoutParams(-1, 0, 1));
-        LinearLayout panelAudio = new LinearLayout(this);
-        panelAudio.setOrientation(LinearLayout.VERTICAL);
-        audioPage.addView(panelAudio);
-        audioStatus = new TextView(this);
-        audioStatus.setTextColor(muted);
-        audioStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        audioStatus.setPadding(0, dp(14), 0, dp(14));
-        if (Build.VERSION.SDK_INT >= 24) {
-            audio = (AudioJob) getLastNonConfigurationInstance();
-            if (audio == null) audio = new AudioJob(this);
-            TextView heading = new TextView(this);
-            heading.setText("音频转换");
-            heading.setTextColor(ink);
-            heading.setTypeface(Typeface.DEFAULT_BOLD);
-            heading.setTextSize(24);
-            heading.setPadding(0, dp(12), 0, dp(18));
-            panelAudio.addView(heading);
-            pick = button("选择音频或视频", accent, soft);
-            panelAudio.addView(pick, -1, dp(50));
-            filename = new TextView(this);
-            filename.setTextColor(muted);
-            filename.setPadding(0, dp(12), 0, dp(24));
-            panelAudio.addView(filename);
-            TextView label = new TextView(this);
-            label.setText("输出格式");
-            label.setTextColor(ink);
-            panelAudio.addView(label);
-            formats = new Spinner(this);
-            formats.setId(android.R.id.list);
-            formats.setContentDescription("输出格式");
-            panelAudio.addView(formats, -1, dp(54));
-            LinearLayout controls = new LinearLayout(this);
-            cancel = button("取消", muted, page);
-            start = button("转换", dark ? 0xff10382c : 0xffffffff, accent);
-            controls.addView(cancel, new LinearLayout.LayoutParams(0, -1, 1));
-            controls.addView(start, new LinearLayout.LayoutParams(0, -1, 2));
-            panelAudio.addView(controls, -1, dp(50));
-            pick.setOnClickListener(v -> {
-                try {
-                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                            .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), OPEN);
-                } catch (android.content.ActivityNotFoundException e) {
-                    audioStatus.setText("没有可用的文件选择器");
-                }
-            });
-            start.setOnClickListener(v -> audio.convert((AudioJob.Format) formats.getSelectedItem()));
-            cancel.setOnClickListener(v -> audio.cancel());
-            refreshAudio();
-        } else {
-            audioStatus.setText("音频转换需要 Android 7.0 或更高版本，文本转换仍可使用。");
-        }
-        panelAudio.addView(audioStatus);
+        audioPage = buildPage(audio, "音频转换", "选择音频或视频",
+                OPEN_AUDIO, CREATE_AUDIO, page, ink, accent, soft);
+        videoPage = buildPage(video, "视频格式转换", "选择视频",
+                OPEN_VIDEO, CREATE_VIDEO, page, ink, accent, soft);
+        root.addView(audioPage.view, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(videoPage.view, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout nav = new LinearLayout(this);
-        Button textTab = button("文本", accent, page);
         Button audioTab = button("音频", accent, page);
-        nav.addView(textTab, new LinearLayout.LayoutParams(0, -1, 1));
+        Button videoTab = button("视频", accent, page);
         nav.addView(audioTab, new LinearLayout.LayoutParams(0, -1, 1));
+        nav.addView(videoTab, new LinearLayout.LayoutParams(0, -1, 1));
         LinearLayout.LayoutParams bar = new LinearLayout.LayoutParams(-1, dp(48));
         bar.topMargin = dp(8);
         root.addView(nav, bar);
-        View.OnClickListener switchTab = tab -> {
-            boolean showAudio = tab == audioTab;
-            layout.setVisibility(showAudio ? View.GONE : View.VISIBLE);
-            audioPage.setVisibility(showAudio ? View.VISIBLE : View.GONE);
-            textTab.setSelected(!showAudio);
-            audioTab.setSelected(showAudio);
-            textTab.setTextColor(showAudio ? muted : accent);
-            audioTab.setTextColor(showAudio ? accent : muted);
-            textTab.setTypeface(showAudio ? Typeface.DEFAULT : Typeface.DEFAULT_BOLD);
-            audioTab.setTypeface(showAudio ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            if (showAudio) {
-                getSystemService(InputMethodManager.class).hideSoftInputFromWindow(editor.getWindowToken(), 0);
-                if (audio != null) audio.probe();
-            }
-        };
-        textTab.setOnClickListener(switchTab);
+        View.OnClickListener switchTab = tab -> showPage(
+                tab == videoTab ? videoPage : audioPage, audioTab, videoTab);
         audioTab.setOnClickListener(switchTab);
+        videoTab.setOnClickListener(switchTab);
         setContentView(root);
-        switchTab.onClick(state != null && state.getBoolean("audio") ? audioTab : textTab);
+        showPage(state != null && state.getBoolean("video") ? videoPage : audioPage,
+                audioTab, videoTab);
+    }
 
-        editor.addTextChangedListener(new TextWatcher() {
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            public void afterTextChanged(Editable s) {
-                updateActions();
+    private Page buildPage(MediaJob job, String title, String pickLabel, int openCode, int createCode,
+                           int page, int ink, int inkContrast, int soft) {
+        ScrollView view = new ScrollView(this);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        view.addView(panel);
+
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextColor(ink);
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.setTextSize(24);
+        heading.setPadding(0, dp(12), 0, dp(18));
+        panel.addView(heading);
+
+        Button pick = button(pickLabel, accent, soft);
+        panel.addView(pick, -1, dp(50));
+
+        TextView filename = new TextView(this);
+        filename.setTextColor(muted);
+        filename.setPadding(0, dp(12), 0, dp(24));
+        panel.addView(filename);
+
+        TextView label = new TextView(this);
+        label.setText("输出格式");
+        label.setTextColor(ink);
+        panel.addView(label);
+
+        Spinner formats = new Spinner(this);
+        formats.setId(android.R.id.list);
+        formats.setContentDescription("输出格式");
+        panel.addView(formats, -1, dp(54));
+
+        LinearLayout controls = new LinearLayout(this);
+        Button cancel = button("取消", muted, page);
+        Button start = button("转换", inkContrast, accent);
+        controls.addView(cancel, new LinearLayout.LayoutParams(0, -1, 1));
+        controls.addView(start, new LinearLayout.LayoutParams(0, -1, 2));
+        panel.addView(controls, -1, dp(50));
+
+        TextView status = new TextView(this);
+        status.setTextColor(muted);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        status.setPadding(0, dp(14), 0, dp(14));
+        panel.addView(status);
+
+        Page result = new Page(job, view, status, filename, formats, pick, start, cancel,
+                openCode, createCode);
+        pick.setOnClickListener(v -> {
+            if (job.phase == MediaJob.Phase.IDLE && job.formats.isEmpty()) {
+                job.phase = MediaJob.Phase.NEW;
+                job.message = "";
+                job.probe();
+                return;
+            }
+            try {
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), result.openCode);
+            } catch (ActivityNotFoundException e) {
+                result.status.setText("没有可用的文件选择器");
             }
         });
-        clear.setOnClickListener(view -> {
-            editor.getText().clear();
-            status.setText("已清空");
-            editor.requestFocus();
-            getSystemService(InputMethodManager.class).showSoftInput(editor, 0);
+        start.setOnClickListener(v -> {
+            MediaJob.Format format = (MediaJob.Format) formats.getSelectedItem();
+            if (format != null) job.convert(format);
         });
-        copy.setOnClickListener(view -> {
-            getSystemService(ClipboardManager.class).setPrimaryClip(
-                    ClipData.newPlainText("文本", editor.getText().toString()));
-            status.setText("已复制到剪贴板");
-        });
-        convert.setOnClickListener(view -> convertText());
-        updateActions();
+        cancel.setOnClickListener(v -> job.cancel());
+        return result;
+    }
+
+    private void showPage(Page target, Button audioTab, Button videoTab) {
+        audioPage.view.setVisibility(target == audioPage ? View.VISIBLE : View.GONE);
+        videoPage.view.setVisibility(target == videoPage ? View.VISIBLE : View.GONE);
+        boolean showVideo = target == videoPage;
+        audioTab.setSelected(!showVideo);
+        videoTab.setSelected(showVideo);
+        audioTab.setTextColor(showVideo ? muted : accent);
+        videoTab.setTextColor(showVideo ? accent : muted);
+        audioTab.setTypeface(showVideo ? Typeface.DEFAULT : Typeface.DEFAULT_BOLD);
+        videoTab.setTypeface(showVideo ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        target.job.probe();
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
-        state.putBoolean("audio", audioPage.getVisibility() == View.VISIBLE);
+        state.putBoolean("video", videoPage.view.getVisibility() == View.VISIBLE);
         super.onSaveInstanceState(state);
     }
 
-    @Override public Object onRetainNonConfigurationInstance() { return audio; }
+    @Override public Object onRetainNonConfigurationInstance() { return retained; }
 
     @Override protected void onResume() {
         super.onResume();
-        if (audio != null) {
-            audio.listener = this::refreshAudio;
-            refreshAudio();
-        }
+        audio.listener = () -> refresh(audioPage);
+        video.listener = () -> refresh(videoPage);
+        refresh(audioPage);
+        refresh(videoPage);
     }
 
     @Override protected void onPause() {
-        if (audio != null) audio.listener = null;
+        audio.listener = null;
+        video.listener = null;
         super.onPause();
     }
 
     @Override protected void onDestroy() {
-        if (audio != null && !isChangingConfigurations()) audio.cancel();
+        if (!isChangingConfigurations()) {
+            audio.cancel();
+            video.cancel();
+        }
         super.onDestroy();
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (audio == null) return;
         Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
-        if (request == OPEN && uri != null && "content".equals(uri.getScheme())) {
-            audio.input = uri;
-            audio.message = "将提取第一条音轨";
-        } else if (request == CREATE) {
+        if ((request == OPEN_AUDIO || request == OPEN_VIDEO) && uri != null
+                && "content".equals(uri.getScheme())) {
+            MediaJob job = request == OPEN_AUDIO ? audio : video;
+            job.input = uri;
+            job.message = job.video ? "将转换第一条视频轨和音轨" : "将提取第一条音轨";
+            refresh(request == OPEN_AUDIO ? audioPage : videoPage);
+        } else if (request == CREATE_AUDIO) {
             audio.save(uri);
+        } else if (request == CREATE_VIDEO) {
+            video.save(uri);
         }
     }
 
-    private void refreshAudio() {
+    private void refresh(Page page) {
         if (isFinishing() || isDestroyed()) return;
-        if (formats.getAdapter() == null && !audio.formats.isEmpty()) {
-            ArrayAdapter<AudioJob.Format> adapter = new ArrayAdapter<>(this,
-                    android.R.layout.simple_spinner_item, audio.formats);
+        MediaJob job = page.job;
+        if (page.formats.getAdapter() == null && !job.formats.isEmpty()) {
+            ArrayAdapter<MediaJob.Format> adapter = new ArrayAdapter<>(this,
+                    android.R.layout.simple_spinner_item, job.formats);
             adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-            formats.setAdapter(adapter);
+            page.formats.setAdapter(adapter);
         }
-        boolean idle = audio.phase == AudioJob.Phase.IDLE && !audio.formats.isEmpty();
-        filename.setText(audio.input == null ? "未选择文件" : audio.input.getLastPathSegment());
-        pick.setEnabled(idle);
-        formats.setEnabled(idle);
-        start.setEnabled(idle && audio.input != null);
-        cancel.setEnabled(audio.phase == AudioJob.Phase.CONVERTING);
-        for (Button button : new Button[]{pick, start, cancel}) {
+        boolean idle = job.phase == MediaJob.Phase.IDLE;
+        boolean ready = idle && !job.formats.isEmpty();
+        page.filename.setText(job.input == null ? "未选择文件" : job.input.getLastPathSegment());
+        page.pick.setText(idle && job.formats.isEmpty() ? "重试"
+                : job.video ? "选择视频" : "选择音频或视频");
+        page.pick.setEnabled(idle);
+        page.formats.setEnabled(ready);
+        page.start.setEnabled(ready && job.input != null);
+        page.cancel.setEnabled(job.phase == MediaJob.Phase.CONVERTING);
+        for (Button button : new Button[]{page.pick, page.start, page.cancel}) {
             button.setAlpha(button.isEnabled() ? 1f : 0.45f);
         }
-        audioStatus.setText(audio.message);
-        if (audio.phase == AudioJob.Phase.READY && audio.listener != null) {
-            audio.phase = AudioJob.Phase.PICKING;
+        page.status.setText(job.message);
+        if (job.phase == MediaJob.Phase.READY && job.listener != null) {
+            job.phase = MediaJob.Phase.PICKING;
             try {
                 startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE).setType(audio.output.mime)
-                        .putExtra(Intent.EXTRA_TITLE, "converted." + audio.output.extension), CREATE);
-            } catch (android.content.ActivityNotFoundException e) {
-                audio.cancel();
-                audioStatus.setText("没有可用的文件选择器");
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType(job.output.mime)
+                        .putExtra(Intent.EXTRA_TITLE, "converted." + job.output.extension),
+                        page.createCode);
+            } catch (ActivityNotFoundException e) {
+                job.cancel();
+                page.status.setText("没有可用的文件选择器");
             }
         }
     }
@@ -342,57 +317,5 @@ public final class MainActivity extends Activity {
         button.setStateListAnimator(null);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x28888888), rounded(fill), null));
         return button;
-    }
-
-    private void updateActions() {
-        boolean enabled = !busy && editor.length() > 0;
-        for (Button button : new Button[]{clear, copy, convert}) {
-            button.setEnabled(enabled);
-            button.setAlpha(enabled ? 1f : 0.45f);
-        }
-        status.setText(busy ? "正在转换…" : "将 CRLF 和 CR 统一为 LF");
-    }
-
-    private void convertText() {
-        String text = editor.getText().toString();
-        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(editor.getWindowToken(), 0);
-        busy = true;
-        editor.setEnabled(false);
-        updateActions();
-        new Thread(() -> {
-            try {
-                String result = normalize(text);
-                runOnUiThread(() -> finishConversion(result,
-                        text.equals(result) ? "无需转换，未发现 CRLF 或 CR" : "已统一为 LF"));
-            } catch (IOException e) {
-                runOnUiThread(() -> finishConversion(null, "转换失败，原文已保留"));
-            }
-        }).start();
-    }
-
-    private void finishConversion(String result, String message) {
-        if (isFinishing() || isDestroyed()) return;
-        if (result != null) editor.setText(result);
-        busy = false;
-        editor.setEnabled(true);
-        updateActions();
-        status.setText(message);
-    }
-
-    private String normalize(String text) throws IOException {
-        File temp = File.createTempFile("converting", ".txt", getCacheDir());
-        try (RandomAccessFile file = new RandomAccessFile(temp, "rw")) {
-            file.write(text.getBytes(StandardCharsets.UTF_8));
-            int fd = ParcelFileDescriptor.dup(file.getFD()).detachFd();
-            if (!normalizeLf(fd)) {
-                throw new IOException("LF conversion failed");
-            }
-            file.seek(0);
-            byte[] output = new byte[(int) file.length()];
-            file.readFully(output);
-            return new String(output, StandardCharsets.UTF_8);
-        } finally {
-            temp.delete();
-        }
     }
 }

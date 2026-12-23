@@ -512,52 +512,51 @@ dependencies = [
 
 [[package]]
 name = "converting"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "converting-audio",
  "converting-core",
- "converting-platform",
- "converting-text",
- "converting-ui",
+ "converting-video",
  "eframe",
  "rfd",
 ]
 
 [[package]]
-name = "converting-android"
-version = "0.3.1"
-dependencies = [
- "converting-core",
- "converting-text",
-]
-
-[[package]]
 name = "converting-audio"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "converting-core",
+ "converting-ffmpeg",
 ]
 
 [[package]]
 name = "converting-core"
-version = "0.3.1"
+version = "0.4.0"
 
 [[package]]
-name = "converting-platform"
-version = "0.3.1"
-
-[[package]]
-name = "converting-text"
-version = "0.3.1"
+name = "converting-ffmpeg"
+version = "0.4.0"
 dependencies = [
  "converting-core",
 ]
 
 [[package]]
+name = "converting-platform"
+version = "0.4.0"
+
+[[package]]
 name = "converting-ui"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "converting-core",
+]
+
+[[package]]
+name = "converting-video"
+version = "0.4.0"
+dependencies = [
+ "converting-core",
+ "converting-ffmpeg",
 ]
 
 [[package]]

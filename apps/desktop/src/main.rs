@@ -2,16 +2,13 @@
 
 mod gui;
 
-use converting_core::{Converter, Task};
-use converting_platform::local_files;
-use converting_text::NormalizeLf;
-use converting_ui::{Progress, conversion_label};
-use std::{env, io, path::PathBuf, process::ExitCode};
+use std::ffi::OsString;
+use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let args: Vec<PathBuf> = env::args_os().skip(1).map(PathBuf::from).collect();
-    if args.is_empty() {
-        return match gui::open() {
+    let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    match args.as_slice() {
+        [] => match gui::open() {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("{err}");
@@ -22,39 +19,20 @@ fn main() -> ExitCode {
                     .show();
                 ExitCode::FAILURE
             }
-        };
-    }
-    println!(
-        "Converting {} · {}",
-        env!("CARGO_PKG_VERSION"),
-        conversion_label(&NormalizeLf.capability())
-    );
-    let [source, destination] = args.as_slice() else {
-        println!("用法：converting <输入文件> <新输出文件>");
-        return ExitCode::FAILURE;
-    };
-    let mut progress = Progress {
-        total: source.metadata().ok().map(|m| m.len()),
-        processed: 0,
-    };
-    let result = local_files(source, destination, |input, output| {
-        Task {
-            cancellation: Default::default(),
-            progress: &mut |n| progress.processed = n,
-        }
-        .run(&NormalizeLf, input, output)
-    });
-    match result {
-        Ok(()) => {
-            println!("完成：{}", progress.label());
+        },
+        [arg] if arg == "--version" || arg == "-V" => {
+            println!("Converting {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
-        Err(err) => {
-            if err.kind() == io::ErrorKind::AlreadyExists {
-                eprintln!("文件冲突，请使用新文件名");
-            } else {
-                eprintln!("转换失败：{err}");
-            }
+        [arg] if arg == "--help" || arg == "-h" => {
+            println!(
+                "Converting {}\n用法：converting [--version|--help]\n无参数启动图形界面，支持音频与视频格式转换。",
+                env!("CARGO_PKG_VERSION")
+            );
+            ExitCode::SUCCESS
+        }
+        _ => {
+            eprintln!("用法：converting [--version|--help]");
             ExitCode::FAILURE
         }
     }

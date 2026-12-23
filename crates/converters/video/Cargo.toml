@@ -1,11 +1,9 @@
 [package]
-name = "converting-android"
+name = "converting-video"
 version.workspace = true
 edition.workspace = true
-
-[lib]
-crate-type = ["cdylib"]
+rust-version.workspace = true
 
 [dependencies]
 converting-core.workspace = true
-converting-text.workspace = true
+converting-ffmpeg.workspace = true

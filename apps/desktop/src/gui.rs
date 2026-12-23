@@ -1,7 +1,4 @@
-use converting_audio::Profile;
 use converting_core::{Cancellation, Task};
-use converting_platform::local_files;
-use converting_text::NormalizeLf;
 use eframe::egui::{self, Color32, RichText};
 use std::{
     fs, io,
@@ -71,6 +68,80 @@ fn install_font(ctx: &egui::Context) -> bool {
     true
 }
 
+fn label(chinese: bool, zh: &'static str, en: &'static str) -> &'static str {
+    if chinese { zh } else { en }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Audio,
+    Video,
+}
+
+impl Kind {
+    fn index(self) -> usize {
+        match self {
+            Self::Audio => 0,
+            Self::Video => 1,
+        }
+    }
+
+    fn probe(self) -> io::Result<Vec<Preset>> {
+        match self {
+            Self::Audio => converting_audio::available()
+                .map(|profiles| profiles.into_iter().map(Preset::audio).collect()),
+            Self::Video => converting_video::available()
+                .map(|profiles| profiles.into_iter().map(Preset::video).collect()),
+        }
+    }
+
+    fn convert(
+        self,
+        input: &std::path::Path,
+        output: &std::path::Path,
+        preset: Preset,
+        task: &mut Task<'_>,
+    ) -> io::Result<()> {
+        match (self, preset.audio, preset.video) {
+            (Self::Audio, Some(profile), _) => {
+                converting_audio::convert(input, output, profile, task)
+            }
+            (Self::Video, _, Some(profile)) => {
+                converting_video::convert(input, output, profile, task)
+            }
+            _ => Err(io::Error::other("Preset does not match conversion mode")),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Preset {
+    label: &'static str,
+    extension: &'static str,
+    audio: Option<converting_audio::Profile>,
+    video: Option<converting_video::Profile>,
+}
+
+impl Preset {
+    fn audio(profile: converting_audio::Profile) -> Self {
+        Self {
+            label: profile.label,
+            extension: profile.extension,
+            audio: Some(profile),
+            video: None,
+        }
+    }
+
+    fn video(profile: converting_video::Profile) -> Self {
+        Self {
+            label: profile.label,
+            extension: profile.extension,
+            audio: None,
+            video: Some(profile),
+        }
+    }
+}
+
 struct Job {
     cancel: Cancellation,
     bytes: Arc<AtomicU64>,
@@ -78,41 +149,49 @@ struct Job {
 }
 
 #[derive(Default)]
+struct Media {
+    source: Option<PathBuf>,
+    probe: Option<thread::JoinHandle<io::Result<Vec<Preset>>>>,
+    profiles: Option<Vec<Preset>>,
+    selected: usize,
+    status: String,
+}
+
+impl Media {
+    fn preset(&self) -> Option<Preset> {
+        self.profiles.as_ref()?.get(self.selected).copied()
+    }
+}
+
 struct Window {
     chinese: bool,
-    audio: bool,
-    audio_source: Option<PathBuf>,
-    probe: Option<thread::JoinHandle<io::Result<Vec<Profile>>>>,
-    profiles: Option<Vec<Profile>>,
-    selected: usize,
-    file_mode: bool,
-    text: String,
-    source: Option<PathBuf>,
-    status: String,
+    active: Kind,
+    media: [Media; 2],
     job: Option<Job>,
 }
 
-fn normalize(text: &str) -> io::Result<String> {
-    let mut out = Vec::new();
-    Task {
-        cancellation: Default::default(),
-        progress: &mut |_| {},
+impl Default for Window {
+    fn default() -> Self {
+        Self {
+            chinese: false,
+            active: Kind::Audio,
+            media: Default::default(),
+            job: None,
+        }
     }
-    .run(&NormalizeLf, &mut text.as_bytes(), &mut out)?;
-    String::from_utf8(out).map_err(io::Error::other)
 }
 
 impl Window {
     fn label(&self, zh: &'static str, en: &'static str) -> &'static str {
-        if self.chinese { zh } else { en }
+        label(self.chinese, zh, en)
     }
 
-    fn source(&mut self) -> &mut Option<PathBuf> {
-        if self.audio {
-            &mut self.audio_source
-        } else {
-            &mut self.source
-        }
+    fn current(&self) -> &Media {
+        &self.media[self.active.index()]
+    }
+
+    fn current_mut(&mut self) -> &mut Media {
+        &mut self.media[self.active.index()]
     }
 
     fn navigation(&mut self, ctx: &egui::Context, idle: bool) {
@@ -122,18 +201,23 @@ impl Window {
             .show(ctx, |ui| {
                 ui.add_enabled_ui(idle, |ui| {
                     ui.columns(2, |cols| {
-                        self.tab(&mut cols[0], false, self.label("文本", "Text"));
-                        self.tab(&mut cols[1], true, self.label("音频", "Audio"));
+                        let audio = self.label("音频", "Audio");
+                        self.tab(&mut cols[0], Kind::Audio, audio);
+                        let video = self.label("视频", "Video");
+                        self.tab(&mut cols[1], Kind::Video, video);
                     });
                 });
             });
-        if self.audio && self.profiles.is_none() {
-            let probe = self
+        let active = self.active;
+        let media = &mut self.media[active.index()];
+        if media.profiles.is_none() {
+            let probe = media
                 .probe
-                .get_or_insert_with(|| thread::spawn(converting_audio::available));
+                .get_or_insert_with(|| thread::spawn(move || active.probe()));
             if probe.is_finished() {
-                self.profiles = Some(
-                    self.probe
+                media.profiles = Some(
+                    media
+                        .probe
                         .take()
                         .unwrap()
                         .join()
@@ -147,8 +231,8 @@ impl Window {
         }
     }
 
-    fn tab(&mut self, ui: &mut egui::Ui, audio: bool, label: &str) {
-        let selected = self.audio == audio;
+    fn tab(&mut self, ui: &mut egui::Ui, kind: Kind, label: &str) {
+        let selected = self.active == kind;
         let text = if selected {
             RichText::new(label).strong().color(ACCENT)
         } else {
@@ -169,50 +253,62 @@ impl Window {
             .clicked()
             && !selected
         {
-            self.audio = audio;
-            self.status.clear();
+            self.active = kind;
+            self.current_mut().status.clear();
         }
     }
 
-    fn profile(&self) -> Option<Profile> {
-        self.profiles.as_ref()?.get(self.selected).copied()
-    }
-
-    fn audio_options(&mut self, ui: &mut egui::Ui) {
-        if let Some(profile) = self.profile() {
-            ui.label(self.label("输出格式", "Format"));
+    fn format_options(&mut self, ui: &mut egui::Ui) {
+        let chinese = self.chinese;
+        let media = self.current_mut();
+        if let Some(preset) = media.preset() {
+            ui.label(label(chinese, "输出格式", "Format"));
             ui.allocate_ui_with_layout(
                 egui::vec2(175., 34.),
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
-                    egui::ComboBox::from_id_salt("audio-format")
+                    let labels: Vec<&'static str> = media
+                        .profiles
+                        .iter()
+                        .flatten()
+                        .map(|profile| profile.label)
+                        .collect();
+                    egui::ComboBox::from_id_salt("format")
                         .width(175.)
-                        .selected_text(profile.label)
+                        .selected_text(preset.label)
                         .show_ui(ui, |ui| {
-                            for (index, item) in self.profiles.iter().flatten().enumerate() {
+                            for (index, item) in labels.into_iter().enumerate() {
                                 if ui
-                                    .selectable_value(&mut self.selected, index, item.label)
+                                    .selectable_value(&mut media.selected, index, item)
                                     .changed()
                                 {
-                                    self.status.clear();
+                                    media.status.clear();
                                 }
                             }
                         });
                 },
             );
-        } else if self.profiles.is_none() {
+        } else if media.profiles.is_none() {
             ui.spinner();
         } else {
-            ui.label(self.label("请安装 FFmpeg 并加入 PATH", "Install FFmpeg on PATH"));
-            if ui.button(self.label("重新检测", "Retry")).clicked() {
-                self.profiles = None;
+            ui.label(label(
+                chinese,
+                "请安装 FFmpeg 并加入 PATH",
+                "Install FFmpeg on PATH",
+            ));
+            if ui.button(label(chinese, "重新检测", "Retry")).clicked() {
+                media.profiles = None;
                 ui.ctx().request_repaint();
             }
         }
     }
 
     fn run_file(&mut self) {
-        let Some(input) = self.source().clone() else {
+        let active = self.active;
+        let Some(input) = self.current().source.clone() else {
+            return;
+        };
+        let Some(preset) = self.current().preset() else {
             return;
         };
         let mut picker = rfd::FileDialog::new();
@@ -220,23 +316,13 @@ impl Window {
             picker = picker.set_directory(parent);
         }
         let stem = input.file_stem().unwrap_or_default().to_string_lossy();
-        let audio = if self.audio { self.profile() } else { None };
-        let name = match audio {
-            Some(p) => format!("{stem}.converted.{}", p.extension),
-            None => format!("{stem}.lf.txt"),
-        };
-        let Some(mut output) = picker.set_file_name(name).save_file() else {
+        let Some(mut output) = picker
+            .set_file_name(output_name(&stem, preset.extension))
+            .save_file()
+        else {
             return;
         };
-        if let Some(profile) = audio
-            && !output
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case(profile.extension))
-        {
-            output
-                .as_mut_os_string()
-                .push(format!(".{}", profile.extension));
-        }
+        ensure_extension(&mut output, preset.extension);
         let cancel = Cancellation::default();
         let cancellation = cancel.clone();
         let bytes = Arc::new(AtomicU64::default());
@@ -246,13 +332,7 @@ impl Window {
                 cancellation,
                 progress: &mut |n| count.store(n, Ordering::Relaxed),
             };
-            if let Some(profile) = audio {
-                converting_audio::convert(&input, &output, profile, &mut task)
-            } else {
-                local_files(&input, &output, |reader, writer| {
-                    task.run(&NormalizeLf, reader, writer)
-                })
-            }
+            active.convert(&input, &output, preset, &mut task)
         });
         self.job = Some(Job {
             cancel,
@@ -263,17 +343,15 @@ impl Window {
 
     fn poll(&mut self, ctx: &egui::Context) {
         let Some(job) = &self.job else { return };
+        let active = self.active;
+        let chinese = self.chinese;
         if !job.handle.is_finished() {
             let bytes = job.bytes.load(Ordering::Relaxed);
-            self.status = if self.audio {
-                format!(
-                    "{}  {:.1} MB",
-                    self.label("转换中", "Converting"),
-                    bytes as f64 / 1e6
-                )
-            } else {
-                format!("{bytes} B")
-            };
+            self.media[active.index()].status = format!(
+                "{}  {:.1} MB",
+                label(chinese, "转换中", "Converting"),
+                bytes as f64 / 1e6
+            );
             ctx.request_repaint_after(Duration::from_millis(100));
             return;
         }
@@ -284,51 +362,43 @@ impl Window {
             .handle
             .join()
             .unwrap_or_else(|_| Err(io::Error::other("Worker stopped")));
-        self.status = match result {
-            Ok(()) => self.label("已保存新文件", "File saved").into(),
+        self.media[active.index()].status = match result {
+            Ok(()) => label(chinese, "已保存新文件", "File saved").into(),
             Err(e) => match e.kind() {
-                io::ErrorKind::AlreadyExists => self
-                    .label("文件已存在，请换个名称", "Choose a new filename")
-                    .into(),
-                io::ErrorKind::Interrupted => self.label("已取消", "Cancelled").into(),
-                io::ErrorKind::InvalidData if self.audio => self
-                    .label(
+                io::ErrorKind::AlreadyExists => {
+                    label(chinese, "文件已存在，请换个名称", "Choose a new filename").into()
+                }
+                io::ErrorKind::Interrupted => label(chinese, "已取消", "Cancelled").into(),
+                io::ErrorKind::InvalidData => match active {
+                    Kind::Audio => label(
+                        chinese,
                         "无法转换，请检查音轨或格式",
                         "Check the audio track or format",
                     )
                     .into(),
-                io::ErrorKind::InvalidData => self
-                    .label("请选择 UTF-8 文本", "Expected UTF-8 text")
+                    Kind::Video => label(
+                        chinese,
+                        "无法转换，请检查视频轨、音轨或格式",
+                        "Check the video or audio track and format",
+                    )
                     .into(),
+                },
                 _ => e.to_string(),
             },
         };
     }
+}
 
-    fn editor(&mut self, ui: &mut egui::Ui) {
-        let hint = self.label("输入或粘贴文本…", "Type or paste text…");
-        egui::Frame::new()
-            .fill(Color32::WHITE)
-            .stroke(egui::Stroke::new(1., Color32::LIGHT_GRAY))
-            .corner_radius(6)
-            .inner_margin(12)
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        if ui
-                            .add_sized(
-                                ui.available_size(),
-                                egui::TextEdit::multiline(&mut self.text)
-                                    .frame(false)
-                                    .hint_text(hint),
-                            )
-                            .changed()
-                        {
-                            self.status.clear();
-                        }
-                    });
-            });
+fn output_name(stem: &str, extension: &str) -> String {
+    format!("{stem}.converted.{extension}")
+}
+
+fn ensure_extension(path: &mut PathBuf, extension: &str) {
+    if !path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(extension))
+    {
+        path.as_mut_os_string().push(format!(".{extension}"));
     }
 }
 
@@ -341,12 +411,37 @@ impl eframe::App for Window {
             && let Some(path) =
                 ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()))
         {
-            *self.source() = Some(path);
-            if !self.audio {
-                self.file_mode = true;
-            }
-            self.status.clear();
+            self.current_mut().source = Some(path);
+            self.current_mut().status.clear();
         }
+        let active = self.active;
+        let chinese = self.chinese;
+        let (title, subtitle, placeholder) = match active {
+            Kind::Audio => (
+                label(chinese, "音频转换", "Audio conversion"),
+                label(
+                    chinese,
+                    "自动识别格式  ·  另存为新文件",
+                    "Auto-detect input  ·  Save to a new file",
+                ),
+                label(chinese, "拖入音频或视频文件", "Drop audio or video here"),
+            ),
+            Kind::Video => (
+                label(chinese, "视频格式转换", "Video conversion"),
+                label(
+                    chinese,
+                    "转换第一条视频轨和音轨  ·  另存为新文件",
+                    "Convert first video and audio track  ·  Save to a new file",
+                ),
+                label(chinese, "拖入视频文件", "Drop a video here"),
+            ),
+        };
+        let file_name = self
+            .current()
+            .source
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned());
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
@@ -354,94 +449,51 @@ impl eframe::App for Window {
                     .inner_margin(22),
             )
             .show(ctx, |ui| {
-                let files = self.audio || self.file_mode;
-                if self.audio {
-                    ui.heading(RichText::new(self.label("音频转换", "Audio conversion")).strong());
-                    ui.weak(self.label(
-                        "自动识别格式  ·  另存为新文件",
-                        "Auto-detect input  ·  Save to a new file",
-                    ));
-                } else {
-                    ui.horizontal(|ui| {
-                        ui.heading(
-                            RichText::new(self.label("统一换行符", "Line endings")).strong(),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.add_enabled_ui(idle, |ui| {
-                                let old = self.file_mode;
-                                let file = self.label("文件", "File");
-                                let text = self.label("文本", "Text");
-                                ui.selectable_value(&mut self.file_mode, true, file);
-                                ui.selectable_value(&mut self.file_mode, false, text);
-                                if old != self.file_mode {
-                                    self.status.clear();
-                                }
-                            });
-                        });
-                    });
-                    ui.weak(self.label(
-                        "UTF-8 文本  ·  将 CRLF 和 CR 转为 LF",
-                        "UTF-8 text  ·  CRLF and CR to LF",
-                    ));
-                }
+                ui.heading(RichText::new(title).strong());
+                ui.weak(subtitle);
                 let size = egui::vec2(ui.available_width(), ui.available_height() - 54.);
                 ui.allocate_ui(size, |ui| {
                     ui.set_min_size(size);
-                    if files {
-                        ui.vertical_centered(|ui| {
-                            ui.add_space((size.y * 0.5 - 60.).max(0.));
-                            let name = self
-                                .source()
-                                .as_ref()
-                                .and_then(|p| p.file_name())
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_else(|| {
-                                    if self.audio {
-                                        self.label("拖入音频或视频文件", "Drop audio or video here")
-                                    } else {
-                                        self.label("拖入一个文本文件", "Drop a text file here")
-                                    }
-                                    .into()
-                                });
-                            ui.add(egui::Label::new(name).truncate());
-                            if ui
-                                .add_enabled(
-                                    idle,
-                                    egui::Button::new(self.label("选择文件…", "Choose file…")),
-                                )
-                                .clicked()
-                                && let Some(path) = rfd::FileDialog::new().pick_file()
-                            {
-                                *self.source() = Some(path);
-                                self.status.clear();
-                            }
-                            if self.audio {
-                                ui.add_enabled_ui(idle, |ui| self.audio_options(ui));
-                            } else {
-                                ui.weak(self.label(
-                                    "另存为新文件，不覆盖原件",
-                                    "Saves a new file without overwriting",
-                                ));
-                            }
-                        });
-                    } else {
-                        self.editor(ui);
-                    }
+                    ui.vertical_centered(|ui| {
+                        ui.add_space((size.y * 0.5 - 60.).max(0.));
+                        ui.add(
+                            egui::Label::new(
+                                file_name
+                                    .as_deref()
+                                    .map(ToOwned::to_owned)
+                                    .unwrap_or_else(|| placeholder.into()),
+                            )
+                            .truncate(),
+                        );
+                        if ui
+                            .add_enabled(
+                                idle,
+                                egui::Button::new(label(chinese, "选择文件…", "Choose file…")),
+                            )
+                            .clicked()
+                            && let Some(path) = rfd::FileDialog::new().pick_file()
+                        {
+                            self.current_mut().source = Some(path);
+                            self.current_mut().status.clear();
+                        }
+                        ui.add_enabled_ui(idle, |ui| self.format_options(ui));
+                        ui.weak(label(
+                            chinese,
+                            "另存为新文件，不覆盖原件",
+                            "Saves a new file without overwriting",
+                        ));
+                    });
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let action = if !idle {
-                        self.label("取消", "Cancel")
-                    } else if files {
-                        self.label("转换并另存…", "Save as…")
+                    let action = if idle {
+                        label(chinese, "转换并另存…", "Save as…")
                     } else {
-                        self.label("转换为 LF", "Convert to LF")
+                        label(chinese, "取消", "Cancel")
                     };
-                    let enabled = if self.audio {
-                        self.audio_source.is_some() && self.profile().is_some()
-                    } else if files {
-                        self.source.is_some()
+                    let enabled = if idle {
+                        self.current().source.is_some() && self.current().preset().is_some()
                     } else {
-                        !self.text.is_empty()
+                        true
                     };
                     if ui
                         .add_enabled(
@@ -453,41 +505,14 @@ impl eframe::App for Window {
                     {
                         if let Some(job) = &self.job {
                             job.cancel.cancel();
-                        } else if files {
+                        } else {
                             self.run_file();
                             ctx.request_repaint();
-                        } else {
-                            match normalize(&self.text) {
-                                Ok(text) => {
-                                    self.text = text;
-                                    self.status =
-                                        self.label("已转换为 LF", "Converted to LF").into();
-                                }
-                                Err(e) => self.status = e.to_string(),
-                            }
                         }
                     }
-                    if !files {
-                        if ui
-                            .add_enabled(enabled, egui::Button::new(self.label("复制", "Copy")))
-                            .clicked()
-                        {
-                            ctx.copy_text(self.text.clone());
-                            self.status = self.label("已复制", "Copied").into();
-                        }
-                        if ui
-                            .add_enabled(
-                                enabled,
-                                egui::Button::new(self.label("清空", "Clear")).frame(false),
-                            )
-                            .clicked()
-                        {
-                            self.text.clear();
-                            self.status.clear();
-                        }
-                    }
-                    ui.add(egui::Label::new(&self.status).truncate())
-                        .on_hover_text(&self.status);
+                    let status = &self.current().status;
+                    ui.add(egui::Label::new(status).truncate())
+                        .on_hover_text(status);
                 });
             });
     }
@@ -502,8 +527,16 @@ impl eframe::App for Window {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn text_editor_uses_shared_converter() {
-        assert_eq!(super::normalize("甲\r\n乙\r丙").unwrap(), "甲\n乙\n丙");
+    fn output_names_and_extensions_are_enforced() {
+        assert_eq!(output_name("clip", "mp4"), "clip.converted.mp4");
+        let mut path = PathBuf::from("out.webm");
+        ensure_extension(&mut path, "mp4");
+        assert_eq!(path, PathBuf::from("out.webm.mp4"));
+        let mut path = PathBuf::from("out.MP4");
+        ensure_extension(&mut path, "mp4");
+        assert_eq!(path, PathBuf::from("out.MP4"));
     }
 }
