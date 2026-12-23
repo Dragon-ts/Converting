@@ -38,6 +38,10 @@ build() {
 }
 build lame-3.100 --disable-frontend --disable-decoder --disable-gtktest --disable-asm
 build libogg-1.3.5
+# Modern Apple ld rejects the obsolete architecture switch in Vorbis configure.
+if [[ $platform == macos-* ]]; then
+  sed -i.bak 's/-force_cpusubtype_ALL//g' libvorbis-1.3.7/configure
+fi
 build libvorbis-1.3.7 --disable-oggtest
 build opus-1.5.2 --disable-doc --disable-extra-programs --disable-asm --disable-rtcd --disable-intrinsics
 build opencore-amr-0.1.6 --disable-amrwb
