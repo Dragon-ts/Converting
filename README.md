@@ -2,7 +2,7 @@
 
 Converting 是一个用 Rust 构建的跨平台转换工具，目标是让用户通过简洁的图形界面完成不同类型的转换，同时保持较小的安装体积。
 
-Windows、Linux、macOS 直接运行 `converting` 即可打开窗口。粘贴文本后点击「转换为 LF」并复制，或切换到「文件」选择或拖入一个 UTF-8 文件，另存为新文件。Android ARM64 的文本页支持编辑、转换和复制。底栏可在「文本」与「音频」间切换。以下为开发版说明，已发布的 0.2.0 仅支持文本。
+Windows、Linux、macOS 直接运行 `converting` 即可打开窗口。粘贴文本后点击「转换为 LF」并复制，或切换到「文件」选择或拖入一个 UTF-8 文件，另存为新文件。Android ARM64 的文本页支持编辑、转换和复制。底栏可在「文本」与「音频」间切换。音频转换自 0.3.0 起提供。
 
 ![桌面文本转换窗口](docs/desktop.png)
 
@@ -54,8 +54,8 @@ cargo test --locked -p converting-audio --test roundtrip -- --ignored --nocaptur
 3. 确认 `main` 构建通过，按 [项目规范](CONTRIBUTING.md) 完成版本、锁文件、变更记录及各端验证。在已推送的发布提交上执行：
 
 ```sh
-git tag -a v0.2.0 -m "Release v0.2.0"
-git push origin v0.2.0
+git tag -a v0.3.0 -m "Release v0.3.0"
+git push origin v0.3.0
 ```
 
 仅推送与根版本匹配的附注标签会进入发布流程。工作流签名并验证 APK，汇总五个文件，生成 `SHA256SUMS` 并创建草稿。人工核对产物、补充发布说明后再公开。不要移动标签。Android `versionCode` 使用此工作流的 `github.run_number`，重试沿用同一编号；按顺序发布，不要删除重建工作流，迁移时须确保新编号高于历史最大值。
