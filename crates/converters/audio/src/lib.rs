@@ -38,6 +38,37 @@ pub fn available() -> io::Result<Vec<Profile>> {
         .collect())
 }
 
+/// Decodes the first audio track to a temporary 44.1 kHz stereo PCM WAV for local preview.
+///
+/// The destination appears only after successful decoding and is meant to be removed by the caller.
+pub fn preview_wav(input: &Path, output: &Path, task: &mut Task<'_>) -> io::Result<()> {
+    converting_ffmpeg::convert(
+        input,
+        output,
+        &[
+            "-map",
+            "0:a:0",
+            "-vn",
+            "-sn",
+            "-dn",
+            "-map_metadata",
+            "-1",
+            "-map_chapters",
+            "-1",
+            "-ac",
+            "2",
+            "-ar",
+            "44100",
+            "-c:a",
+            "pcm_s16le",
+        ],
+        "",
+        "wav",
+        "预览",
+        task,
+    )
+}
+
 /// Reports cumulative encoded bytes. The destination appears only after successful encoding.
 pub fn convert(
     input: &Path,

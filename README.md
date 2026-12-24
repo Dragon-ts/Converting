@@ -6,7 +6,7 @@
 
 <p align="center">轻量、离线的音视频格式转换工具，覆盖 Windows、Linux、macOS 与 Android 7.0+。</p>
 
-Converting 用 Rust 构建。桌面端和 Android 端都只保留「音频」与「视频」两个页面：左侧是音频转换，右侧是视频转换。选择或拖入本地文件，挑一个输出格式，然后另存为新文件。所有处理都在本机完成，原文件不会被覆盖，转换过程可以随时取消。
+Converting 用 Rust 构建。桌面端和 Android 端都只保留「音频」与「视频」两个页面：左侧是音频转换，右侧是视频转换。选择或拖入本地文件，挑一个输出格式，然后另存为新文件。音频页支持预览播放，可以拖动进度条试听。所有处理都在本机完成，原文件不会被覆盖，转换过程可以随时取消。
 
 ## 快速开始
 
@@ -16,6 +16,7 @@ Converting 用 Rust 构建。桌面端和 Android 端都只保留「音频」与
 
 - 底栏左侧进入「音频」，右侧进入「视频」。两页的布局一致：输入文件、转换按钮、输出设置、状态提示依次向下排列。
 - 把文件拖进窗口，或点击「选择文件…」。输入文件会在窗口内显示文件名和完整路径。
+- 音频页选择文件后会显示预览卡片，包含播放/暂停按钮、可拖动的进度条和当前时间/总时长；切换到视频页或窗口失去焦点时预览会自动暂停。预览需要本机有可用的音频输出设备，解码或播放失败时会显示原因。
 - 在「输出」卡片中选择格式，点击「转换并另存…」，确认文件名后开始转换。默认建议名称为 `原名.converted.扩展名`。
 - 输出必须是新文件，所在文件系统需要支持硬链接。再次点击同一个按钮可取消正在进行的任务。
 
@@ -23,14 +24,17 @@ Converting 用 Rust 构建。桌面端和 Android 端都只保留「音频」与
 
 从 Release 下载通用 `arm64-v8a` APK 并安装。界面同样只有「音频」和「视频」两页，文件来自系统文件选择器，输出保存为新的缓存文件。需要为输入和输出预留缓存空间。
 
+音频页选择文件后会显示播放/暂停按钮、可拖动的进度条和时间显示，可试听第一条音轨；预览由系统 MediaPlayer 播放，因此只支持系统能解码的格式，不支持的输入会显示「无法预览此文件」。切入视频页或应用退到后台时预览会自动暂停，旋转屏幕不会丢失播放位置。
+
 ## 核心特点
 
 - **本地处理**：不联网、不上传文件；转换结果只写入你选择的新文件。
+- **音频预览**：音频页选择文件后可播放、暂停并拖动进度条，试听第一条音轨；预览失败不会影响格式转换。
 - **一键取消**：任务在后台线程运行，界面持续显示状态和已处理字节数。
 - **格式随环境自适应**：只列出当前 FFmpeg 实际支持的编码器与封装器组合，不提供会必然失败的选项。
 - **桌面离线可用**：桌面包内置精简版 FFmpeg 8.1.4（GPLv3+，含 libx264 与 libvpx），请保留解压后的 `media` 目录。
 - **Android 内置引擎**：使用 FFmpegKit Full GPL 8.1.9（GPLv3，含 x264、libvpx 等编码库）。ARM64 原生库解压后约 40 MB，许可文本随 APK 分发。
-- **小体积界面**：桌面仅使用 eframe（MIT / Apache-2.0）与 rfd（MIT），发布包附带 `THIRD-PARTY.txt`。
+- **小体积界面**：桌面仅使用 eframe（MIT / Apache-2.0）、rfd（MIT）与 rodio（MIT / Apache-2.0），发布包附带 `THIRD-PARTY.txt`。
 
 ## 支持格式
 
@@ -63,7 +67,7 @@ MP3、FLAC、WAV、M4A（AAC / ALAC）、Opus、OGG Vorbis、AAC、AIFF、WMA、
 
 如果你确认下载来源可信，可以按以下步骤核验并运行：
 
-1. 在 Release 页面下载 `SHA256SUMS`，并校验文件内容，例如在 PowerShell 中运行 `Get-FileHash .\Converting-0.4.1-windows-x86_64.zip -Algorithm SHA256`，结果应与校验文件一致。
+1. 在 Release 页面下载 `SHA256SUMS`，并校验文件内容，例如在 PowerShell 中运行 `Get-FileHash .\Converting-0.4.2-windows-x86_64.zip -Algorithm SHA256`，结果应与校验文件一致。
 2. 核验通过并解压后，右键 `converting.exe` 打开属性，在「详细信息」中应能看到产品名与版本号。
 3. 若 SmartScreen 仍出现，点击「更多信息」→「仍要运行」。如果文件校验不通过或来源不明，请不要继续运行。
 
@@ -71,7 +75,7 @@ MP3、FLAC、WAV、M4A（AAC / ALAC）、Opus、OGG Vorbis、AAC、AIFF、WMA、
 
 ## 从源码运行
 
-需要 Rust 1.88.0（rustup 会自动读取 `rust-toolchain.toml`）。桌面端依赖 OpenGL；Linux 还需要图形会话、libxkbcommon（X11 另需 libxkbcommon-x11）和文件选择门户，建议安装 Noto CJK 中文字体；未找到适用中文字体时界面使用英文。
+需要 Rust 1.88.0（rustup 会自动读取 `rust-toolchain.toml`）。桌面端依赖 OpenGL；Linux 还需要图形会话、libxkbcommon（X11 另需 libxkbcommon-x11）和文件选择门户，构建与运行音频预览还需要 ALSA（Ubuntu / Debian 开发环境安装 `libasound2-dev`，运行时需要系统提供 ALSA 运行库，Ubuntu 24.04 为 `libasound2t64`）；建议安装 Noto CJK 中文字体，未找到适用中文字体时界面使用英文。
 
 ```sh
 cargo run --locked
@@ -123,8 +127,8 @@ cargo test --locked -p converting-video --test roundtrip -- --ignored --nocaptur
 3. 确认 `main` 构建通过，并按[项目规范](CONTRIBUTING.md)完成版本、锁文件、变更记录及各端验证。在已推送的发布提交上创建并推送附注标签：
 
 ```sh
-git tag -a v0.4.1 -m "Release v0.4.1"
-git push origin v0.4.1
+git tag -a v0.4.2 -m "Release v0.4.2"
+git push origin v0.4.2
 ```
 
 只有与根版本号匹配的附注标签会进入发布流程。工作流在 `release` 环境中签名并验证 APK，汇总各端文件、媒体引擎源码与 `SHA256SUMS`，然后创建草稿 Release。人工核对产物、补充发布说明后再公开。不要移动标签。Android `versionCode` 使用工作流的 `github.run_number`，重试沿用同一编号；请按顺序发布，不要删除重建工作流，迁移时确保新编号高于历史最大值。

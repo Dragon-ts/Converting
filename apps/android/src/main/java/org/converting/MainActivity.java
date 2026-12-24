@@ -11,6 +11,7 @@ import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -19,6 +20,7 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 
@@ -36,10 +38,16 @@ public final class MainActivity extends Activity {
         final TextView status, filename;
         final Spinner formats;
         final Button pick, start, cancel;
+        final LinearLayout previewPanel;
+        final Button previewPlay;
+        final SeekBar previewSeek;
+        final TextView previewTime;
         final int openCode, createCode;
 
         Page(MediaJob job, ScrollView view, TextView status, TextView filename, Spinner formats,
-             Button pick, Button start, Button cancel, int openCode, int createCode) {
+             Button pick, Button start, Button cancel, LinearLayout previewPanel,
+             Button previewPlay, SeekBar previewSeek, TextView previewTime,
+             int openCode, int createCode) {
             this.job = job;
             this.view = view;
             this.status = status;
@@ -48,6 +56,10 @@ public final class MainActivity extends Activity {
             this.pick = pick;
             this.start = start;
             this.cancel = cancel;
+            this.previewPanel = previewPanel;
+            this.previewPlay = previewPlay;
+            this.previewSeek = previewSeek;
+            this.previewTime = previewTime;
             this.openCode = openCode;
             this.createCode = createCode;
         }
@@ -55,10 +67,12 @@ public final class MainActivity extends Activity {
 
     private static final class Retained {
         final MediaJob audio, video;
+        final AudioPreview preview;
 
         Retained(MainActivity activity) {
             audio = new MediaJob(activity, false);
             video = new MediaJob(activity, true);
+            preview = new AudioPreview(activity);
         }
     }
 
@@ -88,6 +102,8 @@ public final class MainActivity extends Activity {
                 OPEN_AUDIO, CREATE_AUDIO, page, ink, accent, soft);
         videoPage = buildPage(video, "视频转换", "选择视频",
                 OPEN_VIDEO, CREATE_VIDEO, page, ink, accent, soft);
+        retained.preview.attach(audioPage.previewSeek, audioPage.previewPlay,
+                audioPage.previewTime);
         root.addView(audioPage.view, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(videoPage.view, new LinearLayout.LayoutParams(-1, 0, 1));
 
@@ -131,6 +147,40 @@ public final class MainActivity extends Activity {
         filename.setPadding(0, dp(12), 0, dp(24));
         panel.addView(filename);
 
+        LinearLayout previewPanel = null;
+        Button previewPlay = null;
+        SeekBar previewSeek = null;
+        TextView previewTime = null;
+        if (!job.video) {
+            previewPanel = new LinearLayout(this);
+            previewPanel.setOrientation(LinearLayout.VERTICAL);
+            previewPanel.setBackground(rounded(soft));
+            previewPanel.setPadding(dp(12), dp(10), dp(12), dp(10));
+            previewPanel.setVisibility(View.GONE);
+            LinearLayout previewRow = new LinearLayout(this);
+            previewRow.setOrientation(LinearLayout.HORIZONTAL);
+            previewRow.setGravity(Gravity.CENTER_VERTICAL);
+            previewPlay = button("播放", page, accent);
+            previewPlay.setTextSize(14);
+            previewRow.addView(previewPlay, new LinearLayout.LayoutParams(dp(76), dp(44)));
+            previewSeek = new SeekBar(this);
+            previewSeek.setMax(1000);
+            previewSeek.setContentDescription("预览进度");
+            previewSeek.setPadding(0, dp(8), 0, dp(8));
+            LinearLayout.LayoutParams seekParams = new LinearLayout.LayoutParams(0, dp(44), 1);
+            seekParams.leftMargin = dp(12);
+            previewRow.addView(previewSeek, seekParams);
+            previewPanel.addView(previewRow, new LinearLayout.LayoutParams(-1, -2));
+            previewTime = new TextView(this);
+            previewTime.setTextColor(muted);
+            previewTime.setTextSize(12);
+            previewTime.setPadding(0, dp(4), 0, 0);
+            previewPanel.addView(previewTime, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(-1, -2);
+            previewParams.bottomMargin = dp(16);
+            panel.addView(previewPanel, previewParams);
+        }
+
         TextView label = new TextView(this);
         label.setText("输出格式");
         label.setTextColor(ink);
@@ -155,7 +205,23 @@ public final class MainActivity extends Activity {
         panel.addView(status);
 
         Page result = new Page(job, view, status, filename, formats, pick, start, cancel,
-                openCode, createCode);
+                previewPanel, previewPlay, previewSeek, previewTime, openCode, createCode);
+        if (previewPanel != null) {
+            previewPlay.setOnClickListener(v -> retained.preview.toggle());
+            previewSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                    if (fromUser) retained.preview.dragTo(progress);
+                }
+
+                @Override public void onStartTrackingTouch(SeekBar bar) {
+                    retained.preview.beginSeek();
+                }
+
+                @Override public void onStopTrackingTouch(SeekBar bar) {
+                    retained.preview.endSeek(bar.getProgress());
+                }
+            });
+        }
         pick.setOnClickListener(v -> {
             if (job.phase == MediaJob.Phase.IDLE && job.formats.isEmpty()) {
                 job.phase = MediaJob.Phase.NEW;
@@ -179,6 +245,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showPage(Page target, Button audioTab, Button videoTab) {
+        if (target == videoPage) retained.preview.pause();
         audioPage.view.setVisibility(target == audioPage ? View.VISIBLE : View.GONE);
         videoPage.view.setVisibility(target == videoPage ? View.VISIBLE : View.GONE);
         boolean showVideo = target == videoPage;
@@ -209,13 +276,17 @@ public final class MainActivity extends Activity {
     @Override protected void onPause() {
         audio.listener = null;
         video.listener = null;
+        retained.preview.pause();
         super.onPause();
     }
 
     @Override protected void onDestroy() {
         if (!isChangingConfigurations()) {
+            retained.preview.release();
             audio.cancel();
             video.cancel();
+        } else {
+            retained.preview.detach();
         }
         super.onDestroy();
     }
@@ -236,8 +307,15 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void syncPreview() {
+        Uri input = audio.input;
+        retained.preview.setSource(input);
+        audioPage.previewPanel.setVisibility(input == null ? View.GONE : View.VISIBLE);
+    }
+
     private void refresh(Page page) {
         if (isFinishing() || isDestroyed()) return;
+        if (page == audioPage) syncPreview();
         MediaJob job = page.job;
         if (page.formats.getAdapter() == null && !job.formats.isEmpty()) {
             ArrayAdapter<MediaJob.Format> adapter = new ArrayAdapter<>(this,

@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod gui;
+mod preview;
 
 use std::ffi::OsString;
 use std::process::ExitCode;

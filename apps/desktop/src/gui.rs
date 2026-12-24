@@ -1,3 +1,4 @@
+use crate::preview::{AudioPreview, Issue, format_time};
 use converting_core::{Cancellation, Task};
 use eframe::egui::{self, Color32, RichText};
 use std::{
@@ -16,6 +17,7 @@ const ACCENT_HOVER: Color32 = Color32::from_rgb(23, 76, 94);
 const ACCENT_DISABLED: Color32 = Color32::from_rgb(185, 198, 205);
 const CARD_BORDER: Color32 = Color32::from_rgb(219, 229, 233);
 const PANEL_BG: Color32 = Color32::from_rgb(247, 249, 250);
+const ERROR: Color32 = Color32::from_rgb(163, 58, 50);
 
 pub fn open() -> eframe::Result {
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
@@ -23,8 +25,8 @@ pub fn open() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_icon(icon)
-            .with_inner_size([580., 500.])
-            .with_min_inner_size([460., 470.]),
+            .with_inner_size([580., 610.])
+            .with_min_inner_size([460., 560.]),
         ..Default::default()
     };
     eframe::run_native(
@@ -175,6 +177,7 @@ struct Window {
     active: Kind,
     media: [Media; 2],
     job: Option<Job>,
+    preview: AudioPreview,
 }
 
 impl Default for Window {
@@ -184,6 +187,7 @@ impl Default for Window {
             active: Kind::Audio,
             media: Default::default(),
             job: None,
+            preview: AudioPreview::default(),
         }
     }
 }
@@ -262,6 +266,9 @@ impl Window {
         {
             self.active = kind;
             self.current_mut().status.clear();
+            if kind == Kind::Video {
+                self.preview.pause();
+            }
         }
     }
 
@@ -322,8 +329,81 @@ impl Window {
             })
         });
         if let Some(path) = picked {
+            if active == Kind::Audio {
+                self.preview.reset();
+            }
             self.current_mut().source = Some(path);
             self.current_mut().status.clear();
+        }
+    }
+
+    fn sync_preview(&mut self) {
+        let source = self.media[Kind::Audio.index()].source.clone();
+        self.preview.sync_source(source.as_deref());
+    }
+
+    fn preview_card(&mut self, ui: &mut egui::Ui) {
+        let chinese = self.chinese;
+        let loading = self.preview.is_loading();
+        let ready = self.preview.is_ready();
+        let playing = self.preview.is_playing();
+        let position = self.preview.position();
+        let duration = self.preview.duration();
+        let issue = self.preview.issue();
+        let detail = self.preview.detail().map(str::to_owned);
+        let mut toggle = false;
+        let mut seek = None;
+        card(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 4.;
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(label(chinese, "音频预览", "Audio preview"))
+                        .strong()
+                        .color(ACCENT),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if loading {
+                        ui.weak(label(chinese, "正在准备预览…", "Preparing preview…"));
+                        ui.spinner();
+                    } else if let Some(issue) = issue {
+                        let text = match issue {
+                            Issue::DecodeFailed => {
+                                label(chinese, "无法预览此文件", "Cannot preview this file")
+                            }
+                            Issue::AudioUnavailable => label(
+                                chinese,
+                                "无法播放：没有可用的音频输出",
+                                "Playback unavailable: no audio output",
+                            ),
+                            Issue::PlaybackFailed => label(chinese, "播放失败", "Playback failed"),
+                        };
+                        let response =
+                            ui.add(egui::Label::new(RichText::new(text).color(ERROR)).truncate());
+                        if let Some(detail) = &detail {
+                            let _ = response.on_hover_text(detail);
+                        }
+                    } else {
+                        ui.weak(format!(
+                            "{} / {}",
+                            format_time(position),
+                            format_time(duration)
+                        ));
+                    }
+                });
+            });
+            ui.spacing_mut().item_spacing.x = 8.;
+            ui.horizontal(|ui| {
+                toggle = play_button(ui, ready, playing);
+                seek = seek_bar(ui, position, duration, ready && duration > Duration::ZERO);
+            });
+        });
+        if toggle {
+            self.preview.toggle();
+            ui.ctx().request_repaint();
+        }
+        if let Some(target) = seek {
+            self.preview.seek(target);
+            ui.ctx().request_repaint();
         }
     }
 
@@ -526,6 +606,123 @@ fn secondary_button(text: &str) -> egui::Button<'_> {
         .stroke(egui::Stroke::NONE)
 }
 
+fn play_button(ui: &mut egui::Ui, enabled: bool, playing: bool) -> bool {
+    let size = 36.;
+    let sense = if enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(size, size), sense);
+    let response = if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+    let fill = if !enabled {
+        Color32::from_rgb(224, 232, 235)
+    } else if response.hovered() {
+        ACCENT_HOVER
+    } else {
+        ACCENT
+    };
+    let icon = if enabled {
+        Color32::WHITE
+    } else {
+        Color32::from_rgb(159, 173, 179)
+    };
+    let painter = ui.painter_at(rect);
+    painter.circle_filled(rect.center(), size / 2., fill);
+    let center = rect.center();
+    if playing {
+        let width = 4.5;
+        let height = 14.;
+        let gap = 4.;
+        let left = egui::Rect::from_min_size(
+            egui::pos2(center.x - gap / 2. - width, center.y - height / 2.),
+            egui::vec2(width, height),
+        );
+        let right = egui::Rect::from_min_size(
+            egui::pos2(center.x + gap / 2., center.y - height / 2.),
+            egui::vec2(width, height),
+        );
+        painter.rect_filled(left, 1.5, icon);
+        painter.rect_filled(right, 1.5, icon);
+    } else {
+        painter.add(egui::Shape::convex_polygon(
+            vec![
+                egui::pos2(center.x - 4., center.y - 6.5),
+                egui::pos2(center.x + 7., center.y),
+                egui::pos2(center.x - 4., center.y + 6.5),
+            ],
+            icon,
+            egui::Stroke::NONE,
+        ));
+    }
+    enabled && response.clicked()
+}
+
+fn seek_bar(
+    ui: &mut egui::Ui,
+    position: Duration,
+    duration: Duration,
+    enabled: bool,
+) -> Option<Duration> {
+    let height = 36.;
+    let width = ui.available_width().max(1.);
+    let sense = if enabled {
+        egui::Sense::click_and_drag()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), sense);
+    let response = if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+    let track = egui::Rect::from_min_size(
+        egui::pos2(rect.left() + 10., rect.center().y - 3.),
+        egui::vec2((rect.width() - 20.).max(1.), 6.),
+    );
+    let fraction = if duration.is_zero() {
+        0.
+    } else {
+        (position.as_secs_f64() / duration.as_secs_f64()).clamp(0., 1.)
+    };
+    let knob_x = egui::lerp(track.left()..=track.right(), fraction as f32);
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(track, 3., Color32::from_rgb(219, 229, 233));
+    if fraction > 0. {
+        let fill = egui::Rect::from_min_max(
+            egui::pos2(track.left(), track.top()),
+            egui::pos2(knob_x.max(track.left() + 6.), track.bottom()),
+        );
+        painter.rect_filled(fill, 3., if enabled { ACCENT } else { ACCENT_DISABLED });
+    }
+    let knob = egui::pos2(knob_x, rect.center().y);
+    if enabled {
+        let active = response.hovered() || response.dragged();
+        painter.circle_filled(knob, 8., Color32::WHITE);
+        painter.circle_stroke(
+            knob,
+            7.5,
+            egui::Stroke::new(2., if active { ACCENT_HOVER } else { ACCENT }),
+        );
+    } else {
+        painter.circle_filled(knob, 5.5, ACCENT_DISABLED);
+    }
+    if enabled && (response.clicked() || response.dragged()) {
+        if let Some(pointer) = response.interact_pointer_pos() {
+            let ratio = ((pointer.x - track.left()) / track.width()).clamp(0., 1.);
+            return Some(Duration::from_secs_f64(
+                duration.as_secs_f64() * ratio as f64,
+            ));
+        }
+    }
+    None
+}
+
 fn convert_button(ui: &mut egui::Ui, enabled: bool, running: bool, chinese: bool) -> bool {
     let text = if running {
         label(chinese, "取消", "Cancel")
@@ -639,15 +836,23 @@ fn ensure_extension(path: &mut PathBuf, extension: &str) {
 impl eframe::App for Window {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         self.poll(ctx);
+        self.preview.tick();
+        if !ctx.input(|i| i.focused) {
+            self.preview.pause();
+        }
         let idle = self.job.is_none();
         self.navigation(ctx, idle);
         if idle
             && let Some(path) =
                 ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()))
         {
+            if self.active == Kind::Audio {
+                self.preview.reset();
+            }
             self.current_mut().source = Some(path);
             self.current_mut().status.clear();
         }
+        self.sync_preview();
         let active = self.active;
         let chinese = self.chinese;
         let (title, subtitle) = match active {
@@ -677,6 +882,11 @@ impl eframe::App for Window {
                 ui.weak(subtitle);
                 ui.add_space(8.);
                 self.input_card(ui, idle);
+                self.sync_preview();
+                if active == Kind::Audio && self.media[Kind::Audio.index()].source.is_some() {
+                    ui.add_space(8.);
+                    self.preview_card(ui);
+                }
                 ui.add_space(8.);
                 let clicked = ui
                     .vertical_centered(|ui| convert_button(ui, running || ready, running, chinese))
@@ -702,9 +912,13 @@ impl eframe::App for Window {
                     ui.add(egui::Label::new(RichText::new(text).weak()).truncate());
                 });
             });
+        if self.preview.needs_repaint() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.preview.reset();
         if let Some(job) = self.job.take() {
             job.cancel.cancel();
             let _ = job.handle.join();
