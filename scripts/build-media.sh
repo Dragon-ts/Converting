@@ -32,8 +32,8 @@ case "$platform" in
     vpx_target=x86_64-win64-gcc
     vpx_cross=x86_64-w64-mingw32-
     exe=ffmpeg.exe ;;
-  macos-arm64) export MACOSX_DEPLOYMENT_TARGET=12.0 CC=clang CXX=clang++; vpx_target=arm64-darwin-gcc ;;
-  macos-*) export MACOSX_DEPLOYMENT_TARGET=12.0 CC=clang CXX=clang++; vpx_target=x86_64-darwin-gcc ;;
+  macos-arm64) export MACOSX_DEPLOYMENT_TARGET=12.0 CC=clang CXX=clang++; vpx_target=arm64-darwin23-gcc ;;
+  macos-*) export MACOSX_DEPLOYMENT_TARGET=12.0 CC=clang CXX=clang++; vpx_target=x86_64-darwin23-gcc ;;
   linux-x86_64) vpx_target=x86_64-linux-gcc ;;
   *) exit 2 ;;
 esac
