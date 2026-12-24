@@ -12,12 +12,19 @@ use std::{
 };
 
 const ACCENT: Color32 = Color32::from_rgb(32, 92, 113);
+const ACCENT_HOVER: Color32 = Color32::from_rgb(23, 76, 94);
+const ACCENT_DISABLED: Color32 = Color32::from_rgb(185, 198, 205);
+const CARD_BORDER: Color32 = Color32::from_rgb(219, 229, 233);
+const PANEL_BG: Color32 = Color32::from_rgb(247, 249, 250);
 
 pub fn open() -> eframe::Result {
+    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
+        .expect("embedded icon must be a valid PNG");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([560., 470.])
-            .with_min_inner_size([420., 400.]),
+            .with_icon(icon)
+            .with_inner_size([580., 500.])
+            .with_min_inner_size([460., 470.]),
         ..Default::default()
     };
     eframe::run_native(
@@ -258,49 +265,163 @@ impl Window {
         }
     }
 
-    fn format_options(&mut self, ui: &mut egui::Ui) {
+    fn input_card(&mut self, ui: &mut egui::Ui, idle: bool) {
+        let chinese = self.chinese;
+        let active = self.active;
+        let source = self.current().source.clone();
+        let placeholder = match active {
+            Kind::Audio => label(
+                chinese,
+                "拖入音频或视频文件",
+                "Drop an audio or video file here",
+            ),
+            Kind::Video => label(chinese, "拖入视频文件", "Drop a video file here"),
+        };
+        let picked = card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(label(chinese, "输入", "Input"))
+                        .strong()
+                        .color(ACCENT),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let action = if source.is_some() {
+                        label(chinese, "更换文件…", "Change file…")
+                    } else {
+                        label(chinese, "选择文件…", "Choose file…")
+                    };
+                    if ui.add_enabled(idle, secondary_button(action)).clicked() {
+                        rfd::FileDialog::new().pick_file()
+                    } else {
+                        None
+                    }
+                })
+                .inner
+            })
+            .inner
+            .or_else(|| {
+                ui.add_space(2.);
+                if let Some(path) = &source {
+                    let name = path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| path.display().to_string());
+                    let full_path = path.display().to_string();
+                    ui.add(egui::Label::new(RichText::new(name).strong().size(16.)).truncate())
+                        .on_hover_text(full_path.clone());
+                    ui.add(egui::Label::new(RichText::new(full_path).weak()).truncate());
+                } else {
+                    ui.label(RichText::new(placeholder).size(15.));
+                    ui.weak(label(
+                        chinese,
+                        "也可以直接把文件拖到窗口",
+                        "Or drop a file anywhere in the window",
+                    ));
+                }
+                None
+            })
+        });
+        if let Some(path) = picked {
+            self.current_mut().source = Some(path);
+            self.current_mut().status.clear();
+        }
+    }
+
+    fn output_card(&mut self, ui: &mut egui::Ui, idle: bool) {
         let chinese = self.chinese;
         let media = self.current_mut();
-        if let Some(preset) = media.preset() {
-            ui.label(label(chinese, "输出格式", "Format"));
-            ui.allocate_ui_with_layout(
-                egui::vec2(175., 34.),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    let labels: Vec<&'static str> = media
-                        .profiles
-                        .iter()
-                        .flatten()
-                        .map(|profile| profile.label)
-                        .collect();
-                    egui::ComboBox::from_id_salt("format")
-                        .width(175.)
-                        .selected_text(preset.label)
-                        .show_ui(ui, |ui| {
-                            for (index, item) in labels.into_iter().enumerate() {
-                                if ui
-                                    .selectable_value(&mut media.selected, index, item)
-                                    .changed()
-                                {
-                                    media.status.clear();
+        card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(label(chinese, "输出", "Output"))
+                        .strong()
+                        .color(ACCENT),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.weak(label(
+                        chinese,
+                        "另存为新文件，不覆盖原件",
+                        "Saves a new file, keeps the original",
+                    ));
+                });
+            });
+            ui.add_space(2.);
+            if let Some(preset) = media.preset() {
+                let labels: Vec<&'static str> = media
+                    .profiles
+                    .iter()
+                    .flatten()
+                    .map(|profile| profile.label)
+                    .collect();
+                ui.horizontal(|ui| {
+                    ui.label(label(chinese, "输出格式", "Format"));
+                    ui.add_space(4.);
+                    ui.add_enabled_ui(idle, |ui| {
+                        egui::ComboBox::from_id_salt("format")
+                            .width(190.)
+                            .selected_text(preset.label)
+                            .show_ui(ui, |ui| {
+                                for (index, item) in labels.into_iter().enumerate() {
+                                    if ui
+                                        .selectable_value(&mut media.selected, index, item)
+                                        .changed()
+                                    {
+                                        media.status.clear();
+                                    }
                                 }
-                            }
-                        });
-                },
-            );
-        } else if media.profiles.is_none() {
-            ui.spinner();
-        } else {
-            ui.label(label(
-                chinese,
-                "请安装 FFmpeg 并加入 PATH",
-                "Install FFmpeg on PATH",
-            ));
-            if ui.button(label(chinese, "重新检测", "Retry")).clicked() {
-                media.profiles = None;
-                ui.ctx().request_repaint();
+                            });
+                    });
+                });
+            } else if media.profiles.is_none() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.weak(label(
+                        chinese,
+                        "正在检测可用格式…",
+                        "Checking available formats…",
+                    ));
+                });
+            } else {
+                ui.horizontal(|ui| {
+                    ui.weak(label(
+                        chinese,
+                        "请安装 FFmpeg 并加入 PATH",
+                        "Install FFmpeg and add it to PATH",
+                    ));
+                    if ui
+                        .add_enabled(idle, secondary_button(label(chinese, "重新检测", "Retry")))
+                        .clicked()
+                    {
+                        media.profiles = None;
+                        ui.ctx().request_repaint();
+                    }
+                });
             }
-        }
+            ui.add_space(2.);
+            let preview = media
+                .preset()
+                .zip(media.source.as_ref())
+                .map(|(preset, path)| {
+                    let stem = path
+                        .file_stem()
+                        .map(|stem| stem.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "output".into());
+                    format!(
+                        "{}  {}",
+                        label(chinese, "默认文件名", "Default name"),
+                        output_name(&stem, preset.extension)
+                    )
+                });
+            if let Some(preview) = preview {
+                ui.add(egui::Label::new(RichText::new(preview).weak()).truncate());
+            } else {
+                ui.weak(label(
+                    chinese,
+                    "确认输入文件与输出格式后即可转换",
+                    "Choose an input file and format to convert",
+                ));
+            }
+        });
     }
 
     fn run_file(&mut self) {
@@ -389,6 +510,119 @@ impl Window {
     }
 }
 
+fn card<R>(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    egui::Frame::new()
+        .fill(Color32::WHITE)
+        .stroke(egui::Stroke::new(1.0, CARD_BORDER))
+        .corner_radius(12)
+        .inner_margin(14)
+        .show(ui, add_contents)
+        .inner
+}
+
+fn secondary_button(text: &str) -> egui::Button<'_> {
+    egui::Button::new(text)
+        .fill(Color32::from_rgb(235, 242, 245))
+        .stroke(egui::Stroke::NONE)
+}
+
+fn convert_button(ui: &mut egui::Ui, enabled: bool, running: bool, chinese: bool) -> bool {
+    let text = if running {
+        label(chinese, "取消", "Cancel")
+    } else {
+        label(chinese, "转换并另存…", "Convert & save…")
+    };
+    let color = Color32::WHITE;
+    let galley =
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), egui::FontId::proportional(15.), color);
+    let icon_size = 22.;
+    let gap = 8.;
+    let padding = 20.;
+    let height = 42.;
+    let width = padding * 2. + icon_size + gap + galley.size().x;
+    let sense = if enabled {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), sense);
+    let response = if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+    let response = response.on_hover_text(text);
+    let fill = if !enabled {
+        ACCENT_DISABLED
+    } else if response.hovered() {
+        ACCENT_HOVER
+    } else {
+        ACCENT
+    };
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, height / 2., fill);
+    let icon_rect = egui::Rect::from_center_size(
+        egui::pos2(rect.left() + padding + icon_size / 2., rect.center().y),
+        egui::vec2(icon_size, icon_size),
+    );
+    if running {
+        paint_stop_icon(&painter, icon_rect, color);
+    } else {
+        paint_swap_icon(&painter, icon_rect, color);
+    }
+    painter.galley(
+        egui::pos2(
+            icon_rect.right() + gap,
+            rect.center().y - galley.size().y / 2.,
+        ),
+        galley,
+        color,
+    );
+    enabled && response.clicked()
+}
+
+fn paint_swap_icon(painter: &egui::Painter, rect: egui::Rect, color: Color32) {
+    let stroke = egui::Stroke::new(2., color);
+    let left = rect.left() + rect.width() * 0.04;
+    let right = rect.right() - rect.width() * 0.04;
+    let top = rect.center().y - rect.height() * 0.21;
+    let bottom = rect.center().y + rect.height() * 0.21;
+    let head = rect.height() * 0.23;
+    painter.line_segment([egui::pos2(left, top), egui::pos2(right, top)], stroke);
+    painter.line_segment(
+        [egui::pos2(right - head, top - head), egui::pos2(right, top)],
+        stroke,
+    );
+    painter.line_segment(
+        [egui::pos2(right - head, top + head), egui::pos2(right, top)],
+        stroke,
+    );
+    painter.line_segment(
+        [egui::pos2(right, bottom), egui::pos2(left, bottom)],
+        stroke,
+    );
+    painter.line_segment(
+        [
+            egui::pos2(left + head, bottom - head),
+            egui::pos2(left, bottom),
+        ],
+        stroke,
+    );
+    painter.line_segment(
+        [
+            egui::pos2(left + head, bottom + head),
+            egui::pos2(left, bottom),
+        ],
+        stroke,
+    );
+}
+
+fn paint_stop_icon(painter: &egui::Painter, rect: egui::Rect, color: Color32) {
+    let square = egui::Rect::from_center_size(rect.center(), rect.size() * 0.56);
+    painter.rect_filled(square, 2., color);
+}
+
 fn output_name(stem: &str, extension: &str) -> String {
     format!("{stem}.converted.{extension}")
 }
@@ -416,103 +650,56 @@ impl eframe::App for Window {
         }
         let active = self.active;
         let chinese = self.chinese;
-        let (title, subtitle, placeholder) = match active {
+        let (title, subtitle) = match active {
             Kind::Audio => (
                 label(chinese, "音频转换", "Audio conversion"),
                 label(
                     chinese,
-                    "自动识别格式  ·  另存为新文件",
-                    "Auto-detect input  ·  Save to a new file",
+                    "转换第一条音轨 · 另存为新文件",
+                    "Convert the first audio track · Save as a new file",
                 ),
-                label(chinese, "拖入音频或视频文件", "Drop audio or video here"),
             ),
             Kind::Video => (
-                label(chinese, "视频格式转换", "Video conversion"),
+                label(chinese, "视频转换", "Video conversion"),
                 label(
                     chinese,
-                    "转换第一条视频轨和音轨  ·  另存为新文件",
-                    "Convert first video and audio track  ·  Save to a new file",
+                    "转换第一条视频轨与音轨 · 另存为新文件",
+                    "Convert the first video and audio tracks · Save as a new file",
                 ),
-                label(chinese, "拖入视频文件", "Drop a video here"),
             ),
         };
-        let file_name = self
-            .current()
-            .source
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map(|n| n.to_string_lossy().into_owned());
+        let running = self.job.is_some();
+        let ready = self.current().source.is_some() && self.current().preset().is_some();
         egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(Color32::from_rgb(247, 249, 250))
-                    .inner_margin(22),
-            )
+            .frame(egui::Frame::new().fill(PANEL_BG).inner_margin(22))
             .show(ctx, |ui| {
                 ui.heading(RichText::new(title).strong());
                 ui.weak(subtitle);
-                let size = egui::vec2(ui.available_width(), ui.available_height() - 54.);
-                ui.allocate_ui(size, |ui| {
-                    ui.set_min_size(size);
-                    ui.vertical_centered(|ui| {
-                        ui.add_space((size.y * 0.5 - 60.).max(0.));
-                        ui.add(
-                            egui::Label::new(
-                                file_name
-                                    .as_deref()
-                                    .map(ToOwned::to_owned)
-                                    .unwrap_or_else(|| placeholder.into()),
-                            )
-                            .truncate(),
-                        );
-                        if ui
-                            .add_enabled(
-                                idle,
-                                egui::Button::new(label(chinese, "选择文件…", "Choose file…")),
-                            )
-                            .clicked()
-                            && let Some(path) = rfd::FileDialog::new().pick_file()
-                        {
-                            self.current_mut().source = Some(path);
-                            self.current_mut().status.clear();
-                        }
-                        ui.add_enabled_ui(idle, |ui| self.format_options(ui));
-                        ui.weak(label(
-                            chinese,
-                            "另存为新文件，不覆盖原件",
-                            "Saves a new file without overwriting",
-                        ));
-                    });
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let action = if idle {
-                        label(chinese, "转换并另存…", "Save as…")
+                ui.add_space(8.);
+                self.input_card(ui, idle);
+                ui.add_space(8.);
+                let clicked = ui
+                    .vertical_centered(|ui| convert_button(ui, running || ready, running, chinese))
+                    .inner;
+                if clicked {
+                    if let Some(job) = &self.job {
+                        job.cancel.cancel();
                     } else {
-                        label(chinese, "取消", "Cancel")
-                    };
-                    let enabled = if idle {
-                        self.current().source.is_some() && self.current().preset().is_some()
-                    } else {
-                        true
-                    };
-                    if ui
-                        .add_enabled(
-                            enabled,
-                            egui::Button::new(RichText::new(action).color(Color32::WHITE))
-                                .fill(ACCENT),
-                        )
-                        .clicked()
-                    {
-                        if let Some(job) = &self.job {
-                            job.cancel.cancel();
-                        } else {
-                            self.run_file();
-                            ctx.request_repaint();
-                        }
+                        self.run_file();
                     }
-                    let status = &self.current().status;
-                    ui.add(egui::Label::new(status).truncate())
-                        .on_hover_text(status);
+                    ctx.request_repaint();
+                }
+                ui.add_space(8.);
+                self.output_card(ui, idle);
+                ui.add_space(8.);
+                let status = self.current().status.clone();
+                ui.vertical_centered(|ui| {
+                    let text = if status.is_empty() {
+                        label(chinese, "就绪", "Ready")
+                    } else {
+                        &status
+                    };
+                    ui.add(egui::Label::new(RichText::new(text).weak()).truncate());
                 });
             });
     }

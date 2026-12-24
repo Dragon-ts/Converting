@@ -86,7 +86,7 @@ public final class MainActivity extends Activity {
 
         audioPage = buildPage(audio, "音频转换", "选择音频或视频",
                 OPEN_AUDIO, CREATE_AUDIO, page, ink, accent, soft);
-        videoPage = buildPage(video, "视频格式转换", "选择视频",
+        videoPage = buildPage(video, "视频转换", "选择视频",
                 OPEN_VIDEO, CREATE_VIDEO, page, ink, accent, soft);
         root.addView(audioPage.view, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(videoPage.view, new LinearLayout.LayoutParams(-1, 0, 1));
