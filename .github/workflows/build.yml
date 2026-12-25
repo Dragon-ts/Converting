@@ -41,6 +41,10 @@ jobs:
             if [[ -z $REBUILD ]]; then echo 'release=true' >> "$GITHUB_OUTPUT"; fi
           fi
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: check
       - name: Install Linux audio headers
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libasound2-dev
       - run: cargo fmt --all -- --check
@@ -55,13 +59,24 @@ jobs:
 
   windows-media:
     needs: check
+    if: github.event_name == 'workflow_dispatch' || needs.check.outputs.release == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.check.outputs.commit }}
-      - run: sudo apt-get update -qq && sudo apt-get install -y g++-mingw-w64-x86-64 nasm
-      - run: bash scripts/build-media.sh windows-x86_64 > media.log 2>&1 || { tail -100 media.log; exit 1; }
+      - name: Cache Windows media engine
+        id: media-cache
+        uses: actions/cache@v4
+        with:
+          path: target/media/windows-x86_64
+          key: media-windows-x86_64-${{ hashFiles('scripts/build-media.sh', 'scripts/media-sources.txt') }}
+      - name: Install cross compiler and nasm
+        if: steps.media-cache.outputs.cache-hit != 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y g++-mingw-w64-x86-64 nasm
+      - name: Build media engine
+        if: steps.media-cache.outputs.cache-hit != 'true'
+        run: bash scripts/build-media.sh windows-x86_64 > media.log 2>&1 || { tail -100 media.log; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-media
@@ -69,6 +84,7 @@ jobs:
 
   desktop:
     needs: [check, windows-media]
+    if: github.event_name == 'workflow_dispatch' || needs.check.outputs.release == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -92,6 +108,10 @@ jobs:
         if: matrix.platform == 'macos-x86_64'
         run: arch -x86_64 /usr/bin/true || softwareupdate --install-rosetta --agree-to-license
       - run: rustup target add ${{ matrix.target }}
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: desktop-${{ matrix.target }}
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked --target ${{ matrix.target }} -- -D warnings
       - run: cargo test --workspace --locked --target ${{ matrix.target }}
@@ -101,15 +121,24 @@ jobs:
         with:
           name: windows-media
           path: target/media/windows-x86_64
-      - name: Install nasm
+      - name: Cache media engine
+        id: media-cache
         if: runner.os != 'Windows'
+        uses: actions/cache@v4
+        with:
+          path: |
+            target/media/${{ matrix.platform }}
+            target/media-src
+          key: media-${{ matrix.platform }}-${{ hashFiles('scripts/build-media.sh', 'scripts/media-sources.txt') }}
+      - name: Install nasm
+        if: runner.os != 'Windows' && steps.media-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           if ! command -v nasm >/dev/null; then
             if [[ ${{ runner.os }} == macOS ]]; then brew install nasm; else sudo apt-get update -qq && sudo apt-get install -y nasm; fi
           fi
       - name: Build media engine
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && steps.media-cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
           cmd=(bash)
@@ -130,6 +159,7 @@ jobs:
 
   android:
     needs: check
+    if: github.event_name == 'workflow_dispatch' || needs.check.outputs.release == 'true'
     runs-on: ubuntu-24.04
     env:
       VERSION: ${{ needs.check.outputs.version }}

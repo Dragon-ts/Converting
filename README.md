@@ -118,7 +118,7 @@ cargo test --locked -p converting-video --test roundtrip -- --ignored --nocaptur
 
 ## 自动构建与发布
 
-[GitHub Actions](.github/workflows/build.yml) 在 PR、推送 `main` 或手动运行时执行格式检查、Clippy、测试、音视频全预设回读，并上传 Windows x64 ZIP、Linux x64 与 macOS 双架构 tar.gz，以及 Android ARM64 APK。桌面包是可执行程序压缩包，不含安装器、Windows 代码签名或 macOS 公证。Linux 构建环境为 Ubuntu 24.04，macOS Intel 测试使用 Rosetta。
+[GitHub Actions](.github/workflows/build.yml) 在 PR 和推送 `main` 时执行格式检查、Clippy、测试与音视频全预设回读；推送发布标签或手动运行时额外构建并上传 Windows x64 ZIP、Linux x64 与 macOS 双架构 tar.gz，以及 Android ARM64 APK。Rust 编译产物和内置 FFmpeg 媒体引擎会按平台与脚本哈希缓存；修改 `scripts/build-media.sh` 或 `scripts/media-sources.txt` 后，可在 `main` 手动运行一次工作流预热默认分支缓存。桌面包是可执行程序压缩包，不含安装器、Windows 代码签名或 macOS 公证。Linux 构建环境为 Ubuntu 24.04，macOS Intel 测试使用 Rosetta。
 
 首次发布前需要：
 
