@@ -45,6 +45,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           key: check
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install Linux audio headers
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libasound2-dev
       - run: cargo fmt --all -- --check
@@ -67,7 +68,7 @@ jobs:
           ref: ${{ needs.check.outputs.commit }}
       - name: Cache Windows media engine
         id: media-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: target/media/windows-x86_64
           key: media-windows-x86_64-${{ hashFiles('scripts/build-media.sh', 'scripts/media-sources.txt') }}
@@ -77,6 +78,12 @@ jobs:
       - name: Build media engine
         if: steps.media-cache.outputs.cache-hit != 'true'
         run: bash scripts/build-media.sh windows-x86_64 > media.log 2>&1 || { tail -100 media.log; exit 1; }
+      - name: Save Windows media engine
+        if: github.ref == 'refs/heads/main' && steps.media-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: target/media/windows-x86_64
+          key: media-windows-x86_64-${{ hashFiles('scripts/build-media.sh', 'scripts/media-sources.txt') }}
       - uses: actions/upload-artifact@v4
         with:
           name: windows-media
@@ -112,6 +119,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           key: desktop-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked --target ${{ matrix.target }} -- -D warnings
       - run: cargo test --workspace --locked --target ${{ matrix.target }}
@@ -124,7 +132,7 @@ jobs:
       - name: Cache media engine
         id: media-cache
         if: runner.os != 'Windows'
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             target/media/${{ matrix.platform }}
@@ -144,6 +152,14 @@ jobs:
           cmd=(bash)
           if [[ '${{ matrix.platform }}' == macos-x86_64 ]]; then cmd=(arch -x86_64 /bin/bash); fi
           "${cmd[@]}" scripts/build-media.sh '${{ matrix.platform }}' > media.log 2>&1 || { tail -100 media.log; exit 1; }
+      - name: Save media engine
+        if: runner.os != 'Windows' && github.ref == 'refs/heads/main' && steps.media-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            target/media/${{ matrix.platform }}
+            target/media-src
+          key: media-${{ matrix.platform }}-${{ hashFiles('scripts/build-media.sh', 'scripts/media-sources.txt') }}
       - name: Bundle corresponding media sources
         if: runner.os == 'Linux'
         run: |
