@@ -57,6 +57,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg
           cargo test --locked -p converting-audio --test roundtrip -- --ignored --nocapture
           cargo test --locked -p converting-video --test roundtrip -- --ignored --nocapture
+          cargo test --locked -p converting-image --test roundtrip -- --ignored --nocapture
 
   windows-media:
     needs: check
@@ -197,7 +198,7 @@ jobs:
           gradle -p apps/android -PversionName="$VERSION" -PversionCode="$GITHUB_RUN_NUMBER" "assemble$MODE"
           mkdir dist
           cp apps/android/build/outputs/apk/"${MODE,,}"/*.apk "dist/${MODE,,}.apk"
-          for entry in lib/arm64-v8a/{libffmpegkit,libavcodec}.so assets/formats.tsv assets/video-formats.tsv; do
+          for entry in lib/arm64-v8a/{libffmpegkit,libavcodec}.so assets/formats.tsv assets/video-formats.tsv assets/image-formats.tsv; do
             unzip -t dist/*.apk "$entry"
           done
       - uses: actions/upload-artifact@v4
@@ -270,7 +271,7 @@ jobs:
           {
             echo "Commit: $GITHUB_SHA · Build: $GITHUB_RUN_ID"
             echo "Android versionCode: $GITHUB_RUN_NUMBER"
-            echo '桌面包已包含 FFmpeg 音频与视频组件，解压时请保留 media 目录。'
+            echo '桌面包已包含 FFmpeg 音频、视频与图片转换组件，解压时请保留 media 目录。'
             echo '下载对应平台文件后使用 SHA256SUMS 校验。'
             echo '```'
             wc -c "${files[@]}"

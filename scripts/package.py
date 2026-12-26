@@ -46,7 +46,7 @@ if not any((media / 'licenses').rglob('COPYING.GPLv3')):
     raise RuntimeError('Missing FFmpeg notices')
 env = dict(os.environ, PATH=str(media.resolve()) + os.pathsep + os.environ['PATH'],
            CONVERTING_FFMPEG=str(engine.resolve()), CONVERTING_REQUIRE_ALL='1')
-for crate in ('converting-audio', 'converting-video'):
+for crate in ('converting-audio', 'converting-video', 'converting-image'):
     subprocess.run(['cargo', 'test', '--locked', '--target', target, '-p', crate,
                     '--test', 'roundtrip', '--', '--ignored', '--nocapture'], check=True, env=env)
 Path('dist').mkdir(exist_ok=True)

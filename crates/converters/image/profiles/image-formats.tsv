@@ -1,0 +1,6 @@
+png	PNG · 无损	png	image/png	png	image2	-compression_level 6
+jpg	JPG · 有损	jpg	image/jpeg	mjpeg	image2	-q:v 2 -pix_fmt yuvj420p
+webp	WebP · 有损	webp	image/webp	libwebp	webp	-quality 85 -preset picture
+bmp	BMP	bmp	image/bmp	bmp	image2	-
+gif	GIF	gif	image/gif	gif	gif	-
+tiff	TIFF · LZW	tiff	image/tiff	tiff	image2	-compression_algo lzw

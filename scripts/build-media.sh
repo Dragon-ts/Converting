@@ -68,12 +68,18 @@ build opus-1.5.2 --disable-doc --disable-extra-programs --disable-asm --disable-
 build opencore-amr-0.1.6 --disable-amrwb
 build_x264
 build_vpx
-for dir in lame-* libogg-* libvorbis-* opus-* opencore-* x264-* libvpx-* ffmpeg-*; do
+if [[ $platform == windows-x86_64 ]]; then
+  (cd zlib-1.3.1; CC=x86_64-w64-mingw32-gcc AR=x86_64-w64-mingw32-ar RANLIB=x86_64-w64-mingw32-ranlib ./configure --prefix="$prefix" --static; make -j4; make install)
+else
+  (cd zlib-1.3.1; ./configure --prefix="$prefix" --static; make -j4; make install)
+fi
+build libwebp-1.5.0 --disable-libwebpmux --disable-libwebpdemux --disable-gl --disable-sdl --disable-png --disable-jpeg --disable-tiff --disable-gif --disable-wic
+for dir in lame-* libogg-* libvorbis-* opus-* opencore-* x264-* libvpx-* libwebp-* zlib-* ffmpeg-*; do
   mkdir -p "$out/licenses/$dir"
   cp "$dir"/{COPYING*,LICENSE*,PATENTS*} "$out/licenses/$dir/" 2>/dev/null || test -n "$(ls "$out/licenses/$dir")"
 done
 cd ffmpeg-8.1.4
-./configure ${cross[@]+"${cross[@]}"} --disable-autodetect --disable-network --disable-doc --disable-debug --disable-x86asm --disable-ffplay --disable-ffprobe --disable-everything --enable-ffmpeg --enable-gpl --enable-version3 --enable-static --disable-shared --pkg-config=pkg-config --pkg-config-flags=--static --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib" --enable-libmp3lame --enable-libvorbis --enable-libopus --enable-libopencore-amrnb --enable-libx264 --enable-libvpx --enable-protocol=file --enable-demuxer=aac,ac3,eac3,aiff,amr,ape,asf,au,avi,caf,dts,flac,flv,matroska,mov,mp3,mpegps,mpegts,mpegvideo,ogg,oma,tta,w64,wav,wv,mpc,mpc8,dsf,dsdiff,tak,rm,loas,sox,spdif,mlp,truehd --enable-parser=amr,aac,aac_latm,ac3,dca,flac,mpegaudio,opus,vorbis,mlp,tak,h264,hevc,vp8,vp9,av1,mpeg4video,mpegvideo --enable-decoder='pcm_*,adpcm_*,aac*,ac3*,eac3,alac,amr*,ape,atrac*,cook,dca,dsd*,flac,mp1*,mp2*,mp3*,mlp,mpc*,opus,ra_*,speex,tak,truehd,tta,vorbis,wavpack,wma*,h264,hevc,vp8,vp9,av1,mpeg4,mpeg1video,mpeg2video,mpegvideo,h263,flv,vc1,wmv3,msmpeg4,msmpeg4v1,msmpeg4v2,theora,mjpeg,prores,dnxhd,rawvideo,wrapped_avframe' --enable-encoder=libmp3lame,flac,pcm_s16le,pcm_s16be,aac,libopus,libvorbis,alac,wmav2,wavpack,ac3,eac3,libopencore_amrnb,libx264,libvpx_vp9,mpeg4,mpeg2video,mp2,wrapped_avframe --enable-muxer=mp3,flac,wav,ipod,opus,ogg,adts,aiff,asf,wv,ac3,eac3,caf,au,amr,mp4,mov,matroska,webm,avi,flv,mpeg1system,mpegts --enable-filter=aresample,aformat,anull,atrim,sine,scale,format,testsrc2 --enable-indev=lavfi --enable-bsf=aac_adtstoasc,h264_mp4toannexb,hevc_mp4toannexb,extract_extradata
+./configure ${cross[@]+"${cross[@]}"} --disable-autodetect --disable-network --disable-doc --disable-debug --disable-x86asm --disable-ffplay --disable-ffprobe --disable-everything --enable-ffmpeg --enable-gpl --enable-version3 --enable-static --disable-shared --pkg-config=pkg-config --pkg-config-flags=--static --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib" --enable-zlib --enable-libmp3lame --enable-libvorbis --enable-libopus --enable-libopencore-amrnb --enable-libx264 --enable-libvpx --enable-libwebp --enable-protocol=file --enable-demuxer=aac,ac3,eac3,aiff,amr,ape,asf,au,avi,caf,dts,flac,flv,matroska,mov,mp3,mpegps,mpegts,mpegvideo,ogg,oma,tta,w64,wav,wv,mpc,mpc8,dsf,dsdiff,tak,rm,loas,sox,spdif,mlp,truehd,image2,image2pipe,gif,apng,ico,image_bmp_pipe,image_gif_pipe,image_jpeg_pipe,image_png_pipe,image_tiff_pipe,image_webp_pipe --enable-parser=amr,aac,aac_latm,ac3,dca,flac,mpegaudio,opus,vorbis,mlp,tak,h264,hevc,vp8,vp9,av1,mpeg4video,mpegvideo,gif,png,mjpeg,bmp,webp --enable-decoder='pcm_*,adpcm_*,aac*,ac3*,eac3,alac,amr*,ape,atrac*,cook,dca,dsd*,flac,mp1*,mp2*,mp3*,mlp,mpc*,opus,ra_*,speex,tak,truehd,tta,vorbis,wavpack,wma*,h264,hevc,vp8,vp9,av1,mpeg4,mpeg1video,mpeg2video,mpegvideo,h263,flv,vc1,wmv3,msmpeg4,msmpeg4v1,msmpeg4v2,theora,mjpeg,prores,dnxhd,rawvideo,wrapped_avframe,png,bmp,gif,tiff,webp,apng' --enable-encoder=libmp3lame,flac,pcm_s16le,pcm_s16be,aac,libopus,libvorbis,alac,wmav2,wavpack,ac3,eac3,libopencore_amrnb,libx264,libvpx_vp9,mpeg4,mpeg2video,mp2,wrapped_avframe,png,mjpeg,bmp,gif,tiff,libwebp --enable-muxer=mp3,flac,wav,ipod,opus,ogg,adts,aiff,asf,wv,ac3,eac3,caf,au,amr,mp4,mov,matroska,webm,avi,flv,mpeg1system,mpegts,image2,gif,webp --enable-filter=aresample,aformat,anull,atrim,sine,scale,format,testsrc2 --enable-indev=lavfi --enable-bsf=aac_adtstoasc,h264_mp4toannexb,hevc_mp4toannexb,extract_extradata
 missing=
 for feature in CONFIG_LIBMP3LAME_ENCODER CONFIG_FLAC_ENCODER CONFIG_PCM_S16LE_ENCODER \
   CONFIG_PCM_S16BE_ENCODER CONFIG_AAC_ENCODER CONFIG_LIBOPUS_ENCODER \
@@ -87,7 +93,17 @@ for feature in CONFIG_LIBMP3LAME_ENCODER CONFIG_FLAC_ENCODER CONFIG_PCM_S16LE_EN
   CONFIG_EAC3_MUXER CONFIG_CAF_MUXER CONFIG_AU_MUXER CONFIG_AMR_MUXER \
   CONFIG_MP4_MUXER CONFIG_MOV_MUXER CONFIG_MATROSKA_MUXER CONFIG_WEBM_MUXER \
   CONFIG_AVI_MUXER CONFIG_FLV_MUXER CONFIG_MPEG1SYSTEM_MUXER CONFIG_MPEGTS_MUXER \
-  CONFIG_MPEGVIDEO_DEMUXER; do
+  CONFIG_MPEGVIDEO_DEMUXER CONFIG_LIBWEBP_ENCODER CONFIG_PNG_ENCODER \
+  CONFIG_MJPEG_ENCODER CONFIG_BMP_ENCODER CONFIG_GIF_ENCODER CONFIG_TIFF_ENCODER \
+  CONFIG_PNG_DECODER CONFIG_MJPEG_DECODER CONFIG_BMP_DECODER CONFIG_GIF_DECODER \
+  CONFIG_TIFF_DECODER CONFIG_WEBP_DECODER CONFIG_APNG_DECODER \
+  CONFIG_IMAGE2_DEMUXER CONFIG_IMAGE2PIPE_DEMUXER CONFIG_GIF_DEMUXER \
+  CONFIG_APNG_DEMUXER CONFIG_ICO_DEMUXER CONFIG_IMAGE_BMP_PIPE_DEMUXER \
+  CONFIG_IMAGE_GIF_PIPE_DEMUXER CONFIG_IMAGE_JPEG_PIPE_DEMUXER \
+  CONFIG_IMAGE_PNG_PIPE_DEMUXER CONFIG_IMAGE_TIFF_PIPE_DEMUXER \
+  CONFIG_IMAGE_WEBP_PIPE_DEMUXER CONFIG_IMAGE2_MUXER CONFIG_GIF_MUXER \
+  CONFIG_WEBP_MUXER CONFIG_ZLIB CONFIG_GIF_PARSER CONFIG_PNG_PARSER \
+  CONFIG_MJPEG_PARSER CONFIG_BMP_PARSER CONFIG_WEBP_PARSER; do
   grep -q "^$feature=yes$" ffbuild/config.mak || missing="$missing $feature"
 done
 if [[ -n $missing ]]; then echo "FFmpeg 配置缺少:$missing" >&2; exit 1; fi

@@ -6,11 +6,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use std::{env, fs, thread};
 
-// Only self-contained containers and elementary streams; no playlists or image sequences.
+// Only self-contained containers, elementary streams and single-image inputs; no playlists or image sequences.
 pub const DEMUXERS: &str = concat!(
     "aac,ac3,eac3,aiff,amr,ape,asf,au,avi,caf,dts,flac,flv,matroska,webm,",
     "mov,mp4,m4a,3gp,3g2,mj2,mp3,mpeg,mpegts,ogg,oma,tta,w64,wav,wv,",
-    "mpc,mpc8,dsf,dsdiff,tak,alac,ac4,rm,loas,sox,opus,spdif,mka,mlp,truehd"
+    "mpc,mpc8,dsf,dsdiff,tak,alac,ac4,rm,loas,sox,opus,spdif,mka,mlp,truehd,",
+    "image2,image2pipe,gif,gif_pipe,apng,ico,bmp_pipe,jpeg_pipe,png_pipe,tiff_pipe,webp_pipe"
 );
 
 pub struct Engine {

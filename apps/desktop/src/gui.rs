@@ -22,6 +22,9 @@ const AUDIO_SUFFIX_ZH: &str = "输入后缀：mp3 / flac / wav / m4a / opus / og
 const AUDIO_SUFFIX_EN: &str = "Input suffixes: mp3 / flac / wav / m4a / opus / ogg / aac / aiff / wma / wv / ac3 / eac3 / caf / au / amr; also reads audio from common video files";
 const VIDEO_SUFFIX_ZH: &str = "输入后缀：mp4 / mkv / webm / mov / avi / flv / mpg / ts / wmv / 3gp / vob / ogv 等常见视频文件";
 const VIDEO_SUFFIX_EN: &str = "Input suffixes: mp4 / mkv / webm / mov / avi / flv / mpg / ts / wmv / 3gp / vob / ogv and other common video files";
+const IMAGE_SUFFIX_ZH: &str = "输入后缀：png / jpg / jpeg / webp / bmp / gif / tif / tiff / ico";
+const IMAGE_SUFFIX_EN: &str =
+    "Input suffixes: png / jpg / jpeg / webp / bmp / gif / tif / tiff / ico";
 
 pub fn open() -> eframe::Result {
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
@@ -89,6 +92,7 @@ fn label(chinese: bool, zh: &'static str, en: &'static str) -> &'static str {
 enum Kind {
     Audio,
     Video,
+    Image,
 }
 
 impl Kind {
@@ -96,6 +100,7 @@ impl Kind {
         match self {
             Self::Audio => 0,
             Self::Video => 1,
+            Self::Image => 2,
         }
     }
 
@@ -105,6 +110,8 @@ impl Kind {
                 .map(|profiles| profiles.into_iter().map(Preset::audio).collect()),
             Self::Video => converting_video::available()
                 .map(|profiles| profiles.into_iter().map(Preset::video).collect()),
+            Self::Image => converting_image::available()
+                .map(|profiles| profiles.into_iter().map(Preset::image).collect()),
         }
     }
 
@@ -115,12 +122,15 @@ impl Kind {
         preset: Preset,
         task: &mut Task<'_>,
     ) -> io::Result<()> {
-        match (self, preset.audio, preset.video) {
-            (Self::Audio, Some(profile), _) => {
+        match (self, preset.audio, preset.video, preset.image) {
+            (Self::Audio, Some(profile), _, _) => {
                 converting_audio::convert(input, output, profile, task)
             }
-            (Self::Video, _, Some(profile)) => {
+            (Self::Video, _, Some(profile), _) => {
                 converting_video::convert(input, output, profile, task)
+            }
+            (Self::Image, _, _, Some(profile)) => {
+                converting_image::convert(input, output, profile, task)
             }
             _ => Err(io::Error::other("Preset does not match conversion mode")),
         }
@@ -133,6 +143,7 @@ struct Preset {
     extension: &'static str,
     audio: Option<converting_audio::Profile>,
     video: Option<converting_video::Profile>,
+    image: Option<converting_image::Profile>,
 }
 
 impl Preset {
@@ -142,6 +153,7 @@ impl Preset {
             extension: profile.extension,
             audio: Some(profile),
             video: None,
+            image: None,
         }
     }
 
@@ -151,6 +163,17 @@ impl Preset {
             extension: profile.extension,
             audio: None,
             video: Some(profile),
+            image: None,
+        }
+    }
+
+    fn image(profile: converting_image::Profile) -> Self {
+        Self {
+            label: profile.label,
+            extension: profile.extension,
+            audio: None,
+            video: None,
+            image: Some(profile),
         }
     }
 }
@@ -179,7 +202,7 @@ impl Media {
 struct Window {
     chinese: bool,
     active: Kind,
-    media: [Media; 2],
+    media: [Media; 3],
     job: Option<Job>,
     preview: AudioPreview,
 }
@@ -215,11 +238,13 @@ impl Window {
             .frame(egui::Frame::new().fill(Color32::WHITE).inner_margin(8))
             .show(ctx, |ui| {
                 ui.add_enabled_ui(idle, |ui| {
-                    ui.columns(2, |cols| {
+                    ui.columns(3, |cols| {
                         let audio = self.label("音频", "Audio");
                         self.tab(&mut cols[0], Kind::Audio, audio);
                         let video = self.label("视频", "Video");
                         self.tab(&mut cols[1], Kind::Video, video);
+                        let image = self.label("图片", "Image");
+                        self.tab(&mut cols[2], Kind::Image, image);
                     });
                 });
             });
@@ -270,7 +295,7 @@ impl Window {
         {
             self.active = kind;
             self.current_mut().status.clear();
-            if kind == Kind::Video {
+            if kind != Kind::Audio {
                 self.preview.pause();
             }
         }
@@ -287,6 +312,7 @@ impl Window {
                 "Drop an audio or video file here",
             ),
             Kind::Video => label(chinese, "拖入视频文件", "Drop a video file here"),
+            Kind::Image => label(chinese, "拖入图片文件", "Drop an image file here"),
         };
         let picked = card(ui, |ui| {
             ui.horizontal(|ui| {
@@ -587,6 +613,12 @@ impl Window {
                         "Check the video or audio track and format",
                     )
                     .into(),
+                    Kind::Image => label(
+                        chinese,
+                        "无法转换，请检查图片格式",
+                        "Check the image format",
+                    )
+                    .into(),
                 },
                 _ => e.to_string(),
             },
@@ -876,6 +908,14 @@ impl eframe::App for Window {
                     "Convert the first video and audio tracks · Save as a new file",
                 ),
             ),
+            Kind::Image => (
+                label(chinese, "图片转换", "Image conversion"),
+                label(
+                    chinese,
+                    "转换静态图片格式（动图取首帧） · 另存为新文件",
+                    "Convert an image (first frame for animations) · Save as a new file",
+                ),
+            ),
         };
         let running = self.job.is_some();
         let ready = self.current().source.is_some() && self.current().preset().is_some();
@@ -887,6 +927,7 @@ impl eframe::App for Window {
                 let suffix = match active {
                     Kind::Audio => label(chinese, AUDIO_SUFFIX_ZH, AUDIO_SUFFIX_EN),
                     Kind::Video => label(chinese, VIDEO_SUFFIX_ZH, VIDEO_SUFFIX_EN),
+                    Kind::Image => label(chinese, IMAGE_SUFFIX_ZH, IMAGE_SUFFIX_EN),
                 };
                 ui.weak(suffix);
                 ui.add_space(8.);

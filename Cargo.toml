@@ -4,7 +4,7 @@ members = ["crates/core", "crates/ffmpeg", "crates/platform", "crates/converters
 default-members = ["apps/desktop"]
 
 [workspace.package]
-version = "0.4.3"
+version = "0.5.0"
 
 edition = "2024"
 rust-version = "1.88"
@@ -16,6 +16,7 @@ strip = true
 converting-audio = { path = "crates/converters/audio" }
 converting-core = { path = "crates/core" }
 converting-ffmpeg = { path = "crates/ffmpeg" }
+converting-image = { path = "crates/converters/image" }
 converting-platform = { path = "crates/platform" }
 converting-ui = { path = "ui" }
 converting-video = { path = "crates/converters/video" }

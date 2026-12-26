@@ -25,10 +25,11 @@ import android.widget.Spinner;
 import android.widget.TextView;
 
 public final class MainActivity extends Activity {
-    private static final int OPEN_AUDIO = 1, CREATE_AUDIO = 2, OPEN_VIDEO = 3, CREATE_VIDEO = 4;
+    private static final int OPEN_AUDIO = 1, CREATE_AUDIO = 2, OPEN_VIDEO = 3, CREATE_VIDEO = 4,
+            OPEN_IMAGE = 5, CREATE_IMAGE = 6;
 
-    private MediaJob audio, video;
-    private Page audioPage, videoPage;
+    private MediaJob audio, video, image;
+    private Page audioPage, videoPage, imagePage;
     private Retained retained;
     private int accent, muted;
 
@@ -66,12 +67,13 @@ public final class MainActivity extends Activity {
     }
 
     private static final class Retained {
-        final MediaJob audio, video;
+        final MediaJob audio, video, image;
         final AudioPreview preview;
 
         Retained(MainActivity activity) {
-            audio = new MediaJob(activity, false);
-            video = new MediaJob(activity, true);
+            audio = new MediaJob(activity, MediaJob.Kind.AUDIO);
+            video = new MediaJob(activity, MediaJob.Kind.VIDEO);
+            image = new MediaJob(activity, MediaJob.Kind.IMAGE);
             preview = new AudioPreview(activity);
         }
     }
@@ -92,6 +94,7 @@ public final class MainActivity extends Activity {
         retained = previous != null ? previous : new Retained(this);
         audio = retained.audio;
         video = retained.video;
+        image = retained.image;
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -102,26 +105,32 @@ public final class MainActivity extends Activity {
                 OPEN_AUDIO, CREATE_AUDIO, page, ink, accent, soft);
         videoPage = buildPage(video, "视频转换", "选择视频",
                 OPEN_VIDEO, CREATE_VIDEO, page, ink, accent, soft);
+        imagePage = buildPage(image, "图片转换", "选择图片",
+                OPEN_IMAGE, CREATE_IMAGE, page, ink, accent, soft);
         retained.preview.attach(audioPage.previewSeek, audioPage.previewPlay,
                 audioPage.previewTime);
         root.addView(audioPage.view, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(videoPage.view, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(imagePage.view, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout nav = new LinearLayout(this);
         Button audioTab = button("音频", accent, page);
         Button videoTab = button("视频", accent, page);
+        Button imageTab = button("图片", accent, page);
         nav.addView(audioTab, new LinearLayout.LayoutParams(0, -1, 1));
         nav.addView(videoTab, new LinearLayout.LayoutParams(0, -1, 1));
+        nav.addView(imageTab, new LinearLayout.LayoutParams(0, -1, 1));
         LinearLayout.LayoutParams bar = new LinearLayout.LayoutParams(-1, dp(48));
         bar.topMargin = dp(8);
         root.addView(nav, bar);
-        View.OnClickListener switchTab = tab -> showPage(
-                tab == videoTab ? videoPage : audioPage, audioTab, videoTab);
-        audioTab.setOnClickListener(switchTab);
-        videoTab.setOnClickListener(switchTab);
+        audioTab.setOnClickListener(v -> showPage(audioPage, audioTab, videoTab, imageTab));
+        videoTab.setOnClickListener(v -> showPage(videoPage, audioTab, videoTab, imageTab));
+        imageTab.setOnClickListener(v -> showPage(imagePage, audioTab, videoTab, imageTab));
         setContentView(root);
-        showPage(state != null && state.getBoolean("video") ? videoPage : audioPage,
-                audioTab, videoTab);
+        String selected = state != null ? state.getString("page", "audio") : "audio";
+        Page initial = "video".equals(selected) ? videoPage
+                : "image".equals(selected) ? imagePage : audioPage;
+        showPage(initial, audioTab, videoTab, imageTab);
     }
 
     private Page buildPage(MediaJob job, String title, String pickLabel, int openCode, int createCode,
@@ -140,9 +149,15 @@ public final class MainActivity extends Activity {
         panel.addView(heading);
 
         TextView suffix = new TextView(this);
-        suffix.setText(job.video
-                ? "输入后缀：mp4、mkv、webm、mov、avi、flv、mpg、ts、wmv、3gp、vob、ogv 等常见视频文件"
-                : "输入后缀：mp3、flac、wav、m4a、opus、ogg、aac、aiff、wma、wv、ac3、eac3、caf、au、amr；也可读取视频音轨");
+        String suffixText;
+        if (job.kind == MediaJob.Kind.VIDEO) {
+            suffixText = "输入后缀：mp4、mkv、webm、mov、avi、flv、mpg、ts、wmv、3gp、vob、ogv 等常见视频文件";
+        } else if (job.kind == MediaJob.Kind.IMAGE) {
+            suffixText = "输入后缀：png、jpg、jpeg、webp、bmp、gif、tif、tiff、ico";
+        } else {
+            suffixText = "输入后缀：mp3、flac、wav、m4a、opus、ogg、aac、aiff、wma、wv、ac3、eac3、caf、au、amr；也可读取视频音轨";
+        }
+        suffix.setText(suffixText);
         suffix.setTextColor(muted);
         suffix.setTextSize(12);
         suffix.setPadding(0, 0, 0, dp(12));
@@ -160,7 +175,7 @@ public final class MainActivity extends Activity {
         Button previewPlay = null;
         SeekBar previewSeek = null;
         TextView previewTime = null;
-        if (!job.video) {
+        if (job.kind == MediaJob.Kind.AUDIO) {
             previewPanel = new LinearLayout(this);
             previewPanel.setOrientation(LinearLayout.VERTICAL);
             previewPanel.setBackground(rounded(soft));
@@ -253,22 +268,27 @@ public final class MainActivity extends Activity {
         return result;
     }
 
-    private void showPage(Page target, Button audioTab, Button videoTab) {
-        if (target == videoPage) retained.preview.pause();
+    private void showPage(Page target, Button audioTab, Button videoTab, Button imageTab) {
+        if (target != audioPage) retained.preview.pause();
         audioPage.view.setVisibility(target == audioPage ? View.VISIBLE : View.GONE);
         videoPage.view.setVisibility(target == videoPage ? View.VISIBLE : View.GONE);
-        boolean showVideo = target == videoPage;
-        audioTab.setSelected(!showVideo);
-        videoTab.setSelected(showVideo);
-        audioTab.setTextColor(showVideo ? muted : accent);
-        videoTab.setTextColor(showVideo ? accent : muted);
-        audioTab.setTypeface(showVideo ? Typeface.DEFAULT : Typeface.DEFAULT_BOLD);
-        videoTab.setTypeface(showVideo ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        imagePage.view.setVisibility(target == imagePage ? View.VISIBLE : View.GONE);
+        styleTab(audioTab, target == audioPage);
+        styleTab(videoTab, target == videoPage);
+        styleTab(imageTab, target == imagePage);
         target.job.probe();
     }
 
+    private void styleTab(Button tab, boolean active) {
+        tab.setSelected(active);
+        tab.setTextColor(active ? accent : muted);
+        tab.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+    }
+
     @Override protected void onSaveInstanceState(Bundle state) {
-        state.putBoolean("video", videoPage.view.getVisibility() == View.VISIBLE);
+        String page = imagePage.view.getVisibility() == View.VISIBLE ? "image"
+                : videoPage.view.getVisibility() == View.VISIBLE ? "video" : "audio";
+        state.putString("page", page);
         super.onSaveInstanceState(state);
     }
 
@@ -278,13 +298,16 @@ public final class MainActivity extends Activity {
         super.onResume();
         audio.listener = () -> refresh(audioPage);
         video.listener = () -> refresh(videoPage);
+        image.listener = () -> refresh(imagePage);
         refresh(audioPage);
         refresh(videoPage);
+        refresh(imagePage);
     }
 
     @Override protected void onPause() {
         audio.listener = null;
         video.listener = null;
+        image.listener = null;
         retained.preview.pause();
         super.onPause();
     }
@@ -294,6 +317,7 @@ public final class MainActivity extends Activity {
             retained.preview.release();
             audio.cancel();
             video.cancel();
+            image.cancel();
         } else {
             retained.preview.detach();
         }
@@ -303,16 +327,29 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
         Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
-        if ((request == OPEN_AUDIO || request == OPEN_VIDEO) && uri != null
+        if ((request == OPEN_AUDIO || request == OPEN_VIDEO || request == OPEN_IMAGE) && uri != null
                 && "content".equals(uri.getScheme())) {
-            MediaJob job = request == OPEN_AUDIO ? audio : video;
+            MediaJob job;
+            Page page;
+            if (request == OPEN_AUDIO) {
+                job = audio;
+                page = audioPage;
+            } else if (request == OPEN_VIDEO) {
+                job = video;
+                page = videoPage;
+            } else {
+                job = image;
+                page = imagePage;
+            }
             job.input = uri;
-            job.message = job.video ? "将转换第一条视频轨和音轨" : "将提取第一条音轨";
-            refresh(request == OPEN_AUDIO ? audioPage : videoPage);
+            job.message = job.prompt;
+            refresh(page);
         } else if (request == CREATE_AUDIO) {
             audio.save(uri);
         } else if (request == CREATE_VIDEO) {
             video.save(uri);
+        } else if (request == CREATE_IMAGE) {
+            image.save(uri);
         }
     }
 
@@ -335,8 +372,17 @@ public final class MainActivity extends Activity {
         boolean idle = job.phase == MediaJob.Phase.IDLE;
         boolean ready = idle && !job.formats.isEmpty();
         page.filename.setText(job.input == null ? "未选择文件" : job.input.getLastPathSegment());
-        page.pick.setText(idle && job.formats.isEmpty() ? "重试"
-                : job.video ? "选择视频" : "选择音频或视频");
+        String pick;
+        if (idle && job.formats.isEmpty()) {
+            pick = "重试";
+        } else if (job.kind == MediaJob.Kind.VIDEO) {
+            pick = "选择视频";
+        } else if (job.kind == MediaJob.Kind.IMAGE) {
+            pick = "选择图片";
+        } else {
+            pick = "选择音频或视频";
+        }
+        page.pick.setText(pick);
         page.pick.setEnabled(idle);
         page.formats.setEnabled(ready);
         page.start.setEnabled(ready && job.input != null);
