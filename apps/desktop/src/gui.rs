@@ -18,6 +18,10 @@ const ACCENT_DISABLED: Color32 = Color32::from_rgb(185, 198, 205);
 const CARD_BORDER: Color32 = Color32::from_rgb(219, 229, 233);
 const PANEL_BG: Color32 = Color32::from_rgb(247, 249, 250);
 const ERROR: Color32 = Color32::from_rgb(163, 58, 50);
+const AUDIO_SUFFIX_ZH: &str = "输入后缀：mp3 / flac / wav / m4a / opus / ogg / aac / aiff / wma / wv / ac3 / eac3 / caf / au / amr；也可读取常见视频文件中的音轨";
+const AUDIO_SUFFIX_EN: &str = "Input suffixes: mp3 / flac / wav / m4a / opus / ogg / aac / aiff / wma / wv / ac3 / eac3 / caf / au / amr; also reads audio from common video files";
+const VIDEO_SUFFIX_ZH: &str = "输入后缀：mp4 / mkv / webm / mov / avi / flv / mpg / ts / wmv / 3gp / vob / ogv 等常见视频文件";
+const VIDEO_SUFFIX_EN: &str = "Input suffixes: mp4 / mkv / webm / mov / avi / flv / mpg / ts / wmv / 3gp / vob / ogv and other common video files";
 
 pub fn open() -> eframe::Result {
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
@@ -25,8 +29,8 @@ pub fn open() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_icon(icon)
-            .with_inner_size([580., 610.])
-            .with_min_inner_size([460., 560.]),
+            .with_inner_size([580., 660.])
+            .with_min_inner_size([460., 620.]),
         ..Default::default()
     };
     eframe::run_native(
@@ -880,6 +884,11 @@ impl eframe::App for Window {
             .show(ctx, |ui| {
                 ui.heading(RichText::new(title).strong());
                 ui.weak(subtitle);
+                let suffix = match active {
+                    Kind::Audio => label(chinese, AUDIO_SUFFIX_ZH, AUDIO_SUFFIX_EN),
+                    Kind::Video => label(chinese, VIDEO_SUFFIX_ZH, VIDEO_SUFFIX_EN),
+                };
+                ui.weak(suffix);
                 ui.add_space(8.);
                 self.input_card(ui, idle);
                 self.sync_preview();

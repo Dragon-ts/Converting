@@ -534,7 +534,7 @@ dependencies = [
 
 [[package]]
 name = "converting"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "converting-audio",
  "converting-core",
@@ -547,7 +547,7 @@ dependencies = [
 
 [[package]]
 name = "converting-audio"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "converting-core",
  "converting-ffmpeg",
@@ -555,29 +555,29 @@ dependencies = [
 
 [[package]]
 name = "converting-core"
-version = "0.4.2"
+version = "0.4.3"
 
 [[package]]
 name = "converting-ffmpeg"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "converting-core",
 ]
 
 [[package]]
 name = "converting-platform"
-version = "0.4.2"
+version = "0.4.3"
 
 [[package]]
 name = "converting-ui"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "converting-core",
 ]
 
 [[package]]
 name = "converting-video"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "converting-core",
  "converting-ffmpeg",

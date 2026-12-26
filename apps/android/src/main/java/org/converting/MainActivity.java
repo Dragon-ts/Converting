@@ -136,8 +136,17 @@ public final class MainActivity extends Activity {
         heading.setTextColor(ink);
         heading.setTypeface(Typeface.DEFAULT_BOLD);
         heading.setTextSize(24);
-        heading.setPadding(0, dp(12), 0, dp(18));
+        heading.setPadding(0, dp(12), 0, dp(6));
         panel.addView(heading);
+
+        TextView suffix = new TextView(this);
+        suffix.setText(job.video
+                ? "输入后缀：mp4、mkv、webm、mov、avi、flv、mpg、ts、wmv、3gp、vob、ogv 等常见视频文件"
+                : "输入后缀：mp3、flac、wav、m4a、opus、ogg、aac、aiff、wma、wv、ac3、eac3、caf、au、amr；也可读取视频音轨");
+        suffix.setTextColor(muted);
+        suffix.setTextSize(12);
+        suffix.setPadding(0, 0, 0, dp(12));
+        panel.addView(suffix, -1, -2);
 
         Button pick = button(pickLabel, accent, soft);
         panel.addView(pick, -1, dp(50));
