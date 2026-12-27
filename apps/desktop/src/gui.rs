@@ -12,11 +12,15 @@ use std::{
     time::Duration,
 };
 
-const ACCENT: Color32 = Color32::from_rgb(32, 92, 113);
-const ACCENT_HOVER: Color32 = Color32::from_rgb(23, 76, 94);
-const ACCENT_DISABLED: Color32 = Color32::from_rgb(185, 198, 205);
-const CARD_BORDER: Color32 = Color32::from_rgb(219, 229, 233);
-const PANEL_BG: Color32 = Color32::from_rgb(247, 249, 250);
+const ACCENT: Color32 = Color32::from_rgb(13, 104, 94);
+const ACCENT_HOVER: Color32 = Color32::from_rgb(9, 80, 74);
+const ACCENT_DISABLED: Color32 = Color32::from_rgb(198, 215, 211);
+const ACCENT_SOFT: Color32 = Color32::from_rgb(222, 242, 236);
+const CARD_BORDER: Color32 = Color32::from_rgb(216, 226, 225);
+const PANEL_BG: Color32 = Color32::from_rgb(242, 247, 246);
+const INK: Color32 = Color32::from_rgb(23, 44, 45);
+const MUTED: Color32 = Color32::from_rgb(80, 105, 106);
+const CONTENT_WIDTH: f32 = 640.;
 const ERROR: Color32 = Color32::from_rgb(163, 58, 50);
 const AUDIO_SUFFIX_ZH: &str = "输入后缀：mp3 / flac / wav / m4a / opus / ogg / aac / aiff / wma / wv / ac3 / eac3 / caf / au / amr；也可读取常见视频文件中的音轨";
 const AUDIO_SUFFIX_EN: &str = "Input suffixes: mp3 / flac / wav / m4a / opus / ogg / aac / aiff / wma / wv / ac3 / eac3 / caf / au / amr; also reads audio from common video files";
@@ -32,7 +36,7 @@ pub fn open() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_icon(icon)
-            .with_inner_size([580., 660.])
+            .with_inner_size([600., 690.])
             .with_min_inner_size([460., 620.]),
         ..Default::default()
     };
@@ -43,12 +47,14 @@ pub fn open() -> eframe::Result {
             let ctx = &cc.egui_ctx;
             ctx.set_visuals(egui::Visuals::light());
             ctx.style_mut(|style| {
-                style.spacing.item_spacing = egui::vec2(10., 10.);
-                style.spacing.button_padding = egui::vec2(14., 8.);
-                style.visuals.selection.bg_fill = Color32::from_rgb(202, 228, 236);
-                for font in style.text_styles.values_mut() {
-                    font.size += 2.;
-                }
+                style.spacing.item_spacing = egui::vec2(8., 8.);
+                style.spacing.button_padding = egui::vec2(12., 8.);
+                style.visuals.selection.bg_fill = ACCENT_SOFT;
+                style.visuals.selection.stroke = egui::Stroke::new(1.5, ACCENT);
+                style.visuals.override_text_color = Some(INK);
+                style.visuals.widgets.inactive.weak_bg_fill = PANEL_BG;
+                style.visuals.widgets.hovered.weak_bg_fill = ACCENT_SOFT;
+                style.visuals.widgets.active.weak_bg_fill = ACCENT_SOFT;
             });
             Ok(Box::new(Window {
                 chinese: install_font(ctx),
@@ -233,19 +239,39 @@ impl Window {
     }
 
     fn navigation(&mut self, ctx: &egui::Context, idle: bool) {
-        egui::TopBottomPanel::bottom("tools")
-            .exact_height(52.)
-            .frame(egui::Frame::new().fill(Color32::WHITE).inner_margin(8))
+        egui::TopBottomPanel::top("tools")
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::WHITE)
+                    .stroke(egui::Stroke::new(1., CARD_BORDER))
+                    .inner_margin(egui::Margin::symmetric(20, 10)),
+            )
             .show(ctx, |ui| {
-                ui.add_enabled_ui(idle, |ui| {
-                    ui.columns(3, |cols| {
-                        let audio = self.label("音频", "Audio");
-                        self.tab(&mut cols[0], Kind::Audio, audio);
-                        let video = self.label("视频", "Video");
-                        self.tab(&mut cols[1], Kind::Video, video);
-                        let image = self.label("图片", "Image");
-                        self.tab(&mut cols[2], Kind::Image, image);
+                content_column(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::vec2(28., 28.), egui::Sense::hover());
+                        ui.painter().rect_filled(rect, 8, ACCENT);
+                        paint_swap_icon(ui.painter(), rect.shrink(6.), Color32::WHITE);
+                        ui.label(RichText::new("Converting").strong().size(18.));
                     });
+                    egui::Frame::new()
+                        .fill(PANEL_BG)
+                        .corner_radius(12)
+                        .inner_margin(4)
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.x = 4.;
+                            ui.add_enabled_ui(idle, |ui| {
+                                ui.columns(3, |cols| {
+                                    let audio = self.label("音频", "Audio");
+                                    self.tab(&mut cols[0], Kind::Audio, audio);
+                                    let video = self.label("视频", "Video");
+                                    self.tab(&mut cols[1], Kind::Video, video);
+                                    let image = self.label("图片", "Image");
+                                    self.tab(&mut cols[2], Kind::Image, image);
+                                });
+                            });
+                        });
                 });
             });
         let active = self.active;
@@ -276,19 +302,15 @@ impl Window {
         let text = if selected {
             RichText::new(label).strong().color(ACCENT)
         } else {
-            RichText::new(label)
-        };
-        let fill = if selected {
-            Color32::from_rgb(231, 243, 247)
-        } else {
-            Color32::WHITE
+            RichText::new(label).color(MUTED)
         };
         if ui
             .add_sized(
-                [ui.available_width(), 36.],
+                [ui.available_width(), 34.],
                 egui::Button::new(text)
-                    .fill(fill)
-                    .stroke(egui::Stroke::NONE),
+                    .selected(selected)
+                    .corner_radius(8)
+                    .truncate(),
             )
             .clicked()
             && !selected
@@ -314,50 +336,67 @@ impl Window {
             Kind::Video => label(chinese, "拖入视频文件", "Drop a video file here"),
             Kind::Image => label(chinese, "拖入图片文件", "Drop an image file here"),
         };
-        let picked = card(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(label(chinese, "输入", "Input"))
-                        .strong()
-                        .color(ACCENT),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let action = if source.is_some() {
-                        label(chinese, "更换文件…", "Change file…")
-                    } else {
-                        label(chinese, "选择文件…", "Choose file…")
-                    };
-                    if ui.add_enabled(idle, secondary_button(action)).clicked() {
-                        rfd::FileDialog::new().pick_file()
-                    } else {
-                        None
-                    }
+        let suffix = match active {
+            Kind::Audio => label(chinese, AUDIO_SUFFIX_ZH, AUDIO_SUFFIX_EN),
+            Kind::Video => label(chinese, VIDEO_SUFFIX_ZH, VIDEO_SUFFIX_EN),
+            Kind::Image => label(chinese, IMAGE_SUFFIX_ZH, IMAGE_SUFFIX_EN),
+        };
+        let dropping = idle && ui.input(|i| !i.raw.hovered_files.is_empty());
+        let choose = card(ui, |ui| {
+            section_heading(ui, "01", label(chinese, "输入文件", "Input file"));
+            let action = if source.is_some() {
+                label(chinese, "更换文件…", "Change file…")
+            } else {
+                label(chinese, "选择文件…", "Choose file…")
+            };
+            let clicked = egui::Frame::new()
+                .fill(if dropping { ACCENT_SOFT } else { PANEL_BG })
+                .stroke(egui::Stroke::new(
+                    1.,
+                    if dropping { ACCENT } else { CARD_BORDER },
+                ))
+                .corner_radius(10)
+                .inner_margin(10)
+                .show(ui, |ui| {
+                    ui.vertical_centered(|ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = 5.;
+                        if let Some(path) = &source {
+                            let name = path
+                                .file_name()
+                                .unwrap_or(path.as_os_str())
+                                .to_string_lossy();
+                            ui.add(
+                                egui::Label::new(RichText::new(name).strong().size(15.)).truncate(),
+                            )
+                            .on_hover_text(path.display().to_string());
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(path.display().to_string())
+                                        .color(MUTED)
+                                        .size(12.),
+                                )
+                                .truncate(),
+                            );
+                        } else {
+                            let (rect, _) =
+                                ui.allocate_exact_size(egui::vec2(28., 28.), egui::Sense::hover());
+                            paint_upload_icon(ui.painter(), rect);
+                            ui.label(RichText::new(placeholder).strong().size(15.));
+                        }
+                        ui.add_enabled(idle, secondary_button(action)).clicked()
+                    })
+                    .inner
                 })
-                .inner
-            })
-            .inner
-            .or_else(|| {
-                ui.add_space(2.);
-                if let Some(path) = &source {
-                    let name = path
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| path.display().to_string());
-                    let full_path = path.display().to_string();
-                    ui.add(egui::Label::new(RichText::new(name).strong().size(16.)).truncate())
-                        .on_hover_text(full_path.clone());
-                    ui.add(egui::Label::new(RichText::new(full_path).weak()).truncate());
-                } else {
-                    ui.label(RichText::new(placeholder).size(15.));
-                    ui.weak(label(
-                        chinese,
-                        "也可以直接把文件拖到窗口",
-                        "Or drop a file anywhere in the window",
-                    ));
-                }
-                None
-            })
+                .inner;
+            ui.label(RichText::new(suffix).color(MUTED).size(12.));
+            clicked
         });
+        let picked = if choose {
+            rfd::FileDialog::new().pick_file()
+        } else {
+            None
+        };
         if let Some(path) = picked {
             if active == Kind::Audio {
                 self.preview.reset();
@@ -393,7 +432,10 @@ impl Window {
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if loading {
-                        ui.weak(label(chinese, "正在准备预览…", "Preparing preview…"));
+                        ui.label(
+                            RichText::new(label(chinese, "正在准备预览…", "Preparing preview…"))
+                                .color(MUTED),
+                        );
                         ui.spinner();
                     } else if let Some(issue) = issue {
                         let text = match issue {
@@ -413,11 +455,15 @@ impl Window {
                             let _ = response.on_hover_text(detail);
                         }
                     } else {
-                        ui.weak(format!(
-                            "{} / {}",
-                            format_time(position),
-                            format_time(duration)
-                        ));
+                        ui.label(
+                            RichText::new(format!(
+                                "{} / {}",
+                                format_time(position),
+                                format_time(duration)
+                            ))
+                            .monospace()
+                            .color(MUTED),
+                        );
                     }
                 });
             });
@@ -441,21 +487,7 @@ impl Window {
         let chinese = self.chinese;
         let media = self.current_mut();
         card(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(label(chinese, "输出", "Output"))
-                        .strong()
-                        .color(ACCENT),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.weak(label(
-                        chinese,
-                        "另存为新文件，不覆盖原件",
-                        "Saves a new file, keeps the original",
-                    ));
-                });
-            });
-            ui.add_space(2.);
+            section_heading(ui, "02", label(chinese, "输出格式", "Output format"));
             if let Some(preset) = media.preset() {
                 let labels: Vec<&'static str> = media
                     .profiles
@@ -463,41 +495,44 @@ impl Window {
                     .flatten()
                     .map(|profile| profile.label)
                     .collect();
-                ui.horizontal(|ui| {
-                    ui.label(label(chinese, "输出格式", "Format"));
-                    ui.add_space(4.);
-                    ui.add_enabled_ui(idle, |ui| {
-                        egui::ComboBox::from_id_salt("format")
-                            .width(190.)
-                            .selected_text(preset.label)
-                            .show_ui(ui, |ui| {
-                                for (index, item) in labels.into_iter().enumerate() {
-                                    if ui
-                                        .selectable_value(&mut media.selected, index, item)
-                                        .changed()
-                                    {
-                                        media.status.clear();
-                                    }
+                ui.add_enabled_ui(idle, |ui| {
+                    egui::ComboBox::from_id_salt("format")
+                        .width(ui.available_width())
+                        .selected_text(preset.label)
+                        .truncate()
+                        .show_ui(ui, |ui| {
+                            for (index, item) in labels.into_iter().enumerate() {
+                                if ui
+                                    .selectable_value(&mut media.selected, index, item)
+                                    .changed()
+                                {
+                                    media.status.clear();
                                 }
-                            });
-                    });
+                            }
+                        });
                 });
             } else if media.profiles.is_none() {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.weak(label(
-                        chinese,
-                        "正在检测可用格式…",
-                        "Checking available formats…",
-                    ));
+                    ui.label(
+                        RichText::new(label(
+                            chinese,
+                            "正在检测可用格式…",
+                            "Checking available formats…",
+                        ))
+                        .color(MUTED),
+                    );
                 });
             } else {
-                ui.horizontal(|ui| {
-                    ui.weak(label(
-                        chinese,
-                        "请安装 FFmpeg 并加入 PATH",
-                        "Install FFmpeg and add it to PATH",
-                    ));
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(label(
+                            chinese,
+                            "请安装 FFmpeg 并加入 PATH",
+                            "Install FFmpeg and add it to PATH",
+                        ))
+                        .color(MUTED),
+                    );
                     if ui
                         .add_enabled(idle, secondary_button(label(chinese, "重新检测", "Retry")))
                         .clicked()
@@ -507,7 +542,6 @@ impl Window {
                     }
                 });
             }
-            ui.add_space(2.);
             let preview = media
                 .preset()
                 .zip(media.source.as_ref())
@@ -523,13 +557,18 @@ impl Window {
                     )
                 });
             if let Some(preview) = preview {
-                ui.add(egui::Label::new(RichText::new(preview).weak()).truncate());
+                ui.add(egui::Label::new(RichText::new(&preview).color(MUTED).size(12.)).truncate())
+                    .on_hover_text(preview);
             } else {
-                ui.weak(label(
-                    chinese,
-                    "确认输入文件与输出格式后即可转换",
-                    "Choose an input file and format to convert",
-                ));
+                ui.label(
+                    RichText::new(label(
+                        chinese,
+                        "另存为新文件，不覆盖原件",
+                        "Saves a new file, keeps the original",
+                    ))
+                    .color(MUTED)
+                    .size(12.),
+                );
             }
         });
     }
@@ -626,20 +665,69 @@ impl Window {
     }
 }
 
+fn content_column(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
+    let available = ui.available_width();
+    let width = available.min(CONTENT_WIDTH);
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.;
+        ui.add_space((available - width) / 2.);
+        ui.vertical(|ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing.x = 8.;
+            add_contents(ui);
+        });
+    });
+}
+
+fn section_heading(ui: &mut egui::Ui, step: &str, text: &str) {
+    ui.horizontal(|ui| {
+        egui::Frame::new()
+            .fill(ACCENT_SOFT)
+            .corner_radius(6)
+            .inner_margin(egui::Margin::symmetric(6, 3))
+            .show(ui, |ui| {
+                ui.label(RichText::new(step).monospace().size(11.).color(ACCENT))
+            });
+        ui.label(RichText::new(text).strong().size(16.));
+    });
+}
+
+fn paint_upload_icon(painter: &egui::Painter, rect: egui::Rect) {
+    painter.rect_filled(rect, 8, ACCENT_SOFT);
+    let c = rect.center();
+    let stroke = egui::Stroke::new(1.6, ACCENT);
+    for (from, to) in [
+        ((0., 4.), (0., -6.)),
+        ((-4., -2.), (0., -6.)),
+        ((0., -6.), (4., -2.)),
+        ((-7., 3.), (-7., 7.)),
+        ((-7., 7.), (7., 7.)),
+        ((7., 7.), (7., 3.)),
+    ] {
+        painter.line_segment(
+            [c + egui::vec2(from.0, from.1), c + egui::vec2(to.0, to.1)],
+            stroke,
+        );
+    }
+}
+
 fn card<R>(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
     egui::Frame::new()
         .fill(Color32::WHITE)
-        .stroke(egui::Stroke::new(1.0, CARD_BORDER))
-        .corner_radius(12)
-        .inner_margin(14)
-        .show(ui, add_contents)
+        .stroke(egui::Stroke::new(1., CARD_BORDER))
+        .corner_radius(14)
+        .inner_margin(12)
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            add_contents(ui)
+        })
         .inner
 }
 
 fn secondary_button(text: &str) -> egui::Button<'_> {
-    egui::Button::new(text)
-        .fill(Color32::from_rgb(235, 242, 245))
-        .stroke(egui::Stroke::NONE)
+    egui::Button::new(RichText::new(text).strong().color(ACCENT))
+        .fill(ACCENT_SOFT)
+        .corner_radius(8)
 }
 
 fn play_button(ui: &mut egui::Ui, enabled: bool, playing: bool) -> bool {
@@ -765,7 +853,7 @@ fn convert_button(ui: &mut egui::Ui, enabled: bool, running: bool, chinese: bool
     } else {
         label(chinese, "转换并另存…", "Convert & save…")
     };
-    let color = Color32::WHITE;
+    let color = if enabled { Color32::WHITE } else { MUTED };
     let galley =
         ui.painter()
             .layout_no_wrap(text.to_owned(), egui::FontId::proportional(15.), color);
@@ -785,16 +873,24 @@ fn convert_button(ui: &mut egui::Ui, enabled: bool, running: bool, chinese: bool
     } else {
         response
     };
-    let response = response.on_hover_text(text);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, text));
     let fill = if !enabled {
         ACCENT_DISABLED
-    } else if response.hovered() {
+    } else if response.hovered() || response.is_pointer_button_down_on() {
         ACCENT_HOVER
     } else {
         ACCENT
     };
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, height / 2., fill);
+    painter.rect_filled(rect, 11, fill);
+    if response.has_focus() {
+        painter.rect_stroke(
+            rect.shrink(2.),
+            9,
+            egui::Stroke::new(1.5, color),
+            egui::StrokeKind::Inside,
+        );
+    }
     let icon_rect = egui::Rect::from_center_size(
         egui::pos2(rect.left() + padding + icon_size / 2., rect.center().y),
         egui::vec2(icon_size, icon_size),
@@ -896,71 +992,90 @@ impl eframe::App for Window {
                 label(chinese, "音频转换", "Audio conversion"),
                 label(
                     chinese,
-                    "转换第一条音轨 · 另存为新文件",
-                    "Convert the first audio track · Save as a new file",
+                    "使用第一条音轨，也可以从视频提取音频",
+                    "Use the first audio track, including from video files",
                 ),
             ),
             Kind::Video => (
                 label(chinese, "视频转换", "Video conversion"),
                 label(
                     chinese,
-                    "转换第一条视频轨与音轨 · 另存为新文件",
-                    "Convert the first video and audio tracks · Save as a new file",
+                    "使用第一条视频轨与第一条音轨",
+                    "Use the first video track and first audio track",
                 ),
             ),
             Kind::Image => (
                 label(chinese, "图片转换", "Image conversion"),
                 label(
                     chinese,
-                    "转换静态图片格式（动图取首帧） · 另存为新文件",
-                    "Convert an image (first frame for animations) · Save as a new file",
+                    "转换静态图片，动图仅保留首帧",
+                    "Convert still images or the first frame of an animation",
                 ),
             ),
         };
         let running = self.job.is_some();
-        let ready = self.current().source.is_some() && self.current().preset().is_some();
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(PANEL_BG).inner_margin(22))
+        egui::TopBottomPanel::bottom("status")
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::WHITE)
+                    .stroke(egui::Stroke::new(1., CARD_BORDER))
+                    .inner_margin(egui::Margin::symmetric(20, 9)),
+            )
             .show(ctx, |ui| {
-                ui.heading(RichText::new(title).strong());
-                ui.weak(subtitle);
-                let suffix = match active {
-                    Kind::Audio => label(chinese, AUDIO_SUFFIX_ZH, AUDIO_SUFFIX_EN),
-                    Kind::Video => label(chinese, VIDEO_SUFFIX_ZH, VIDEO_SUFFIX_EN),
-                    Kind::Image => label(chinese, IMAGE_SUFFIX_ZH, IMAGE_SUFFIX_EN),
-                };
-                ui.weak(suffix);
-                ui.add_space(8.);
-                self.input_card(ui, idle);
-                self.sync_preview();
-                if active == Kind::Audio && self.media[Kind::Audio.index()].source.is_some() {
-                    ui.add_space(8.);
-                    self.preview_card(ui);
-                }
-                ui.add_space(8.);
-                let clicked = ui
-                    .vertical_centered(|ui| convert_button(ui, running || ready, running, chinese))
-                    .inner;
-                if clicked {
-                    if let Some(job) = &self.job {
-                        job.cancel.cancel();
-                    } else {
-                        self.run_file();
-                    }
-                    ctx.request_repaint();
-                }
-                ui.add_space(8.);
-                self.output_card(ui, idle);
-                ui.add_space(8.);
-                let status = self.current().status.clone();
-                ui.vertical_centered(|ui| {
+                content_column(ui, |ui| {
+                    let status = &self.current().status;
                     let text = if status.is_empty() {
                         label(chinese, "就绪", "Ready")
                     } else {
-                        &status
+                        status
                     };
-                    ui.add(egui::Label::new(RichText::new(text).weak()).truncate());
+                    ui.horizontal(|ui| {
+                        if running {
+                            ui.add(egui::Spinner::new().size(12.).color(ACCENT));
+                        } else {
+                            let (rect, _) =
+                                ui.allocate_exact_size(egui::vec2(12., 12.), egui::Sense::hover());
+                            ui.painter().circle_filled(rect.center(), 3., MUTED);
+                        }
+                        ui.add(egui::Label::new(RichText::new(text).color(MUTED)).truncate())
+                            .on_hover_text(text);
+                    });
                 });
+            });
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(PANEL_BG).inner_margin(21))
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        content_column(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 8.;
+                            ui.heading(RichText::new(title).strong().size(27.));
+                            ui.label(RichText::new(subtitle).color(MUTED));
+                            ui.add_space(4.);
+                            self.input_card(ui, idle);
+                            self.sync_preview();
+                            if active == Kind::Audio && self.current().source.is_some() {
+                                self.preview_card(ui);
+                            }
+                            let ready = self.current().source.is_some()
+                                && self.current().preset().is_some();
+                            let clicked = ui
+                                .vertical_centered(|ui| {
+                                    convert_button(ui, running || ready, running, chinese)
+                                })
+                                .inner;
+                            if clicked {
+                                if let Some(job) = &self.job {
+                                    job.cancel.cancel();
+                                } else {
+                                    self.run_file();
+                                }
+                                ctx.request_repaint();
+                            }
+                            self.output_card(ui, idle);
+                        });
+                    });
             });
         if self.preview.needs_repaint() {
             ctx.request_repaint_after(Duration::from_millis(100));
