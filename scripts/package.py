@@ -49,6 +49,8 @@ env = dict(os.environ, PATH=str(media.resolve()) + os.pathsep + os.environ['PATH
 for crate in ('converting-audio', 'converting-video', 'converting-image'):
     subprocess.run(['cargo', 'test', '--locked', '--target', target, '-p', crate,
                     '--test', 'roundtrip', '--', '--ignored', '--nocapture'], check=True, env=env)
+subprocess.run(['cargo', 'test', '--locked', '--target', target, '-p', 'converting',
+                'encoded_preview_matches_saved_output', '--', '--ignored', '--nocapture'], check=True, env=env)
 Path('dist').mkdir(exist_ok=True)
 base = f'dist/Converting-{version}-{platform}'
 if windows:
