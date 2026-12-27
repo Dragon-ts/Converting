@@ -11,10 +11,15 @@ prefix=$work/prefix
 mkdir -p "$src" "$out/licenses" "$prefix"
 while read -r hash url; do
   file=$src/${url##*/}
-  if [[ ! -f $file ]]; then
-    curl -fsSL --retry 4 --retry-all-errors --max-time 300 "$url" -o "$file"
-  fi
-  echo "$hash  $file" | shasum -a 256 -c -
+  for attempt in 1 2 3; do
+    if [[ ! -f $file ]] || ! echo "$hash  $file" | shasum -a 256 -c - >/dev/null 2>&1; then
+      rm -f "$file"
+      curl -fsSL --retry 4 --retry-all-errors --max-time 300 "$url" -o "$file" || true
+    fi
+    if echo "$hash  $file" | shasum -a 256 -c -; then break; fi
+    echo "下载内容校验失败，重试: $url（第 $attempt 次）" >&2
+    if [[ $attempt -eq 3 ]]; then echo "下载内容校验失败: $file" >&2; exit 1; fi
+  done
   tar xf "$file" -C "$work"
 done < scripts/media-sources.txt
 cp scripts/{build-media.sh,media-sources.txt} "$out/"
