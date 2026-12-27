@@ -1,7 +1,10 @@
+use crate::image_preview::{ImagePreview, Request as ImageRequest, format_size, parse_resize};
 use crate::preview::{AudioPreview, Issue, format_time};
 use converting_core::{Cancellation, Task};
+use converting_image::{Resize, Tuning};
 use eframe::egui::{self, Color32, RichText};
 use std::{
+    collections::HashMap,
     fs, io,
     path::PathBuf,
     sync::{
@@ -126,6 +129,8 @@ impl Kind {
         input: &std::path::Path,
         output: &std::path::Path,
         preset: Preset,
+        resize: Resize,
+        level: Option<u8>,
         task: &mut Task<'_>,
     ) -> io::Result<()> {
         match (self, preset.audio, preset.video, preset.image) {
@@ -136,7 +141,7 @@ impl Kind {
                 converting_video::convert(input, output, profile, task)
             }
             (Self::Image, _, _, Some(profile)) => {
-                converting_image::convert(input, output, profile, task)
+                converting_image::convert_with_tuning(input, output, profile, resize, level, task)
             }
             _ => Err(io::Error::other("Preset does not match conversion mode")),
         }
@@ -211,6 +216,11 @@ struct Window {
     media: [Media; 3],
     job: Option<Job>,
     preview: AudioPreview,
+    image_preview: ImagePreview,
+    image_dimensions: [String; 2],
+    image_scale: u32,
+    image_custom_pixels: bool,
+    image_tuning: HashMap<&'static str, u8>,
 }
 
 impl Default for Window {
@@ -221,6 +231,11 @@ impl Default for Window {
             media: Default::default(),
             job: None,
             preview: AudioPreview::default(),
+            image_preview: ImagePreview::default(),
+            image_dimensions: Default::default(),
+            image_scale: 100,
+            image_custom_pixels: false,
+            image_tuning: HashMap::new(),
         }
     }
 }
@@ -398,11 +413,7 @@ impl Window {
             None
         };
         if let Some(path) = picked {
-            if active == Kind::Audio {
-                self.preview.reset();
-            }
-            self.current_mut().source = Some(path);
-            self.current_mut().status.clear();
+            self.set_source(path);
         }
     }
 
@@ -573,6 +584,259 @@ impl Window {
         });
     }
 
+    fn set_source(&mut self, path: PathBuf) {
+        match self.active {
+            Kind::Audio => self.preview.reset(),
+            Kind::Image => self.image_preview.restart(),
+            Kind::Video => {}
+        }
+        self.current_mut().source = Some(path);
+        self.current_mut().status.clear();
+    }
+
+    fn image_settings(&mut self, ui: &mut egui::Ui, idle: bool) {
+        let chinese = self.chinese;
+        card(ui, |ui| {
+            ui.label(RichText::new(label(chinese, "像素尺寸", "Pixel dimensions")).strong());
+            ui.add_enabled_ui(idle, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.selectable_value(
+                        &mut self.image_custom_pixels,
+                        false,
+                        label(chinese, "等比缩放", "Scale proportionally"),
+                    );
+                    ui.selectable_value(
+                        &mut self.image_custom_pixels,
+                        true,
+                        label(chinese, "自定义宽高", "Custom dimensions"),
+                    );
+                });
+            });
+            if !self.image_custom_pixels {
+                ui.add_enabled_ui(idle, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().slider_width =
+                            (ui.available_width() - 125.).clamp(80., 220.);
+                        ui.add(egui::Slider::new(&mut self.image_scale, 1..=200).suffix("%"));
+                        if self.image_scale != 100
+                            && ui
+                                .small_button(label(chinese, "恢复 100%", "Reset to 100%"))
+                                .clicked()
+                        {
+                            self.image_scale = 100;
+                        }
+                    });
+                });
+                ui.label(RichText::new(label(chinese, "100% 保留原尺寸。缩放保持原比例，必要时将长边限制在 8192 px。", "100% keeps the original size. Scaling keeps the aspect ratio and limits the long edge to 8192 px if needed.")).size(12.).color(MUTED));
+                return;
+            }
+            ui.add_enabled_ui(idle, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    for (name, value) in [
+                        label(chinese, "宽", "Width"),
+                        label(chinese, "高", "Height"),
+                    ]
+                    .into_iter()
+                    .zip(&mut self.image_dimensions)
+                    {
+                        ui.label(name);
+                        ui.add(
+                            egui::TextEdit::singleline(value)
+                                .hint_text(label(chinese, "自动", "Auto"))
+                                .desired_width(60.)
+                                .char_limit(8),
+                        );
+                    }
+                    ui.label(RichText::new("px").color(MUTED));
+                    if self.image_dimensions.iter().any(|value| !value.is_empty())
+                        && ui
+                            .small_button(label(chinese, "恢复原尺寸", "Reset size"))
+                            .clicked()
+                    {
+                        self.image_dimensions = Default::default();
+                    }
+                });
+            });
+            let (hint, color) = if parse_resize(&self.image_dimensions).is_err() {
+                (
+                    label(
+                        chinese,
+                        "请输入 1–8192 的整数，或留空。",
+                        "Enter a whole number from 1 to 8192, or leave it blank.",
+                    ),
+                    ERROR,
+                )
+            } else {
+                (
+                    label(
+                        chinese,
+                        "只填一边会保持比例；两边都填时按指定尺寸输出，比例不同会拉伸或压扁，不会裁切。",
+                        "Set one side to keep the aspect ratio. Set both for exact dimensions; a different ratio stretches the image without cropping.",
+                    ),
+                    MUTED,
+                )
+            };
+            ui.label(RichText::new(hint).size(12.).color(color));
+        });
+    }
+
+    fn image_tuning_card(&mut self, ui: &mut egui::Ui, idle: bool) {
+        let Some(profile) = self.current().preset().and_then(|preset| preset.image) else {
+            return;
+        };
+        let Some(tuning) = profile.tuning() else {
+            return;
+        };
+        let default = tuning.default_level();
+        let level = self
+            .image_tuning
+            .entry(profile.extension)
+            .or_insert(default);
+        let chinese = self.chinese;
+        let (title, hint) = match tuning {
+            Tuning::LossyQuality { .. } => (
+                label(chinese, "图片质量", "Image quality"),
+                label(
+                    chinese,
+                    "质量越高，文件通常越大。",
+                    "Higher quality usually makes the file larger.",
+                ),
+            ),
+            Tuning::PngCompression => (
+                label(chinese, "PNG 压缩等级", "PNG compression level"),
+                label(
+                    chinese,
+                    "压缩等级越高，编码通常越慢，文件可能更小；像素不变。",
+                    "Higher compression can reduce file size but takes longer. Pixels stay unchanged.",
+                ),
+            ),
+        };
+        card(ui, |ui| {
+            ui.label(RichText::new(title).strong());
+            ui.add_enabled_ui(idle, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().slider_width = (ui.available_width() - 125.).clamp(80., 220.);
+                    ui.add(egui::Slider::new(level, tuning.range()));
+                    if *level != default
+                        && ui
+                            .small_button(label(chinese, "恢复默认", "Reset to default"))
+                            .clicked()
+                    {
+                        *level = default;
+                    }
+                });
+            });
+            ui.label(RichText::new(hint).size(12.).color(MUTED));
+        });
+    }
+
+    fn selected_image_level(&self, profile: converting_image::Profile) -> Option<u8> {
+        let default = profile.tuning()?.default_level();
+        self.image_tuning
+            .get(profile.extension)
+            .copied()
+            .filter(|value| *value != default)
+    }
+
+    fn image_resize(&self) -> io::Result<Resize> {
+        if self.image_custom_pixels {
+            parse_resize(&self.image_dimensions)
+        } else {
+            Resize::percent(self.image_scale)
+        }
+    }
+
+    fn image_request(&self) -> Option<ImageRequest> {
+        if self.active != Kind::Image {
+            return None;
+        }
+        let profile = self.current().preset()?.image?;
+        Some(ImageRequest {
+            source: self.current().source.clone()?,
+            profile,
+            resize: self.image_resize().ok()?,
+            level: self.selected_image_level(profile),
+        })
+    }
+
+    fn image_preview_card(&mut self, ui: &mut egui::Ui, idle: bool) {
+        let chinese = self.chinese;
+        let recalculate = card(ui, |ui| {
+            let clicked = ui
+                .horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(label(chinese, "输出预览", "Output preview"))
+                            .strong()
+                            .size(16.),
+                    );
+                    ui.add_enabled(
+                        idle,
+                        secondary_button(label(chinese, "重新计算", "Recalculate")),
+                    )
+                    .clicked()
+                })
+                .inner;
+            match &self.image_preview.result {
+                Some(Ok(result)) => {
+                    ui.label(
+                        RichText::new(format!(
+                            "{}: {}",
+                            label(chinese, "输出文件大小", "Output file size"),
+                            format_size(result.bytes)
+                        ))
+                        .strong(),
+                    );
+                    if let Some(texture) = &result.thumbnail {
+                        ui.vertical_centered(|ui| {
+                            ui.add(
+                                egui::Image::from_texture(texture)
+                                    .max_size(egui::vec2(ui.available_width(), 165.)),
+                            );
+                        });
+                    } else {
+                        ui.label(
+                            RichText::new(label(
+                                chinese,
+                                "已测得文件大小，但无法显示缩略图。",
+                                "File size measured, but the thumbnail is unavailable.",
+                            ))
+                            .color(MUTED),
+                        );
+                    }
+                }
+                Some(Err(error)) => {
+                    ui.label(
+                        RichText::new(label(
+                            chinese,
+                            "无法生成输出预览，请检查图片和尺寸。",
+                            "Could not render the preview. Check the input image and dimensions.",
+                        ))
+                        .color(ERROR),
+                    )
+                    .on_hover_text(error.to_string());
+                }
+                None => {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spinner();
+                        ui.label(
+                            RichText::new(label(
+                                chinese,
+                                "正在试编码并计算文件大小…",
+                                "Encoding a preview to measure file size…",
+                            ))
+                            .color(MUTED),
+                        );
+                    });
+                }
+            }
+            clicked
+        });
+        if recalculate {
+            self.image_preview.restart();
+            ui.ctx().request_repaint();
+        }
+    }
+
     fn run_file(&mut self) {
         let active = self.active;
         let Some(input) = self.current().source.clone() else {
@@ -580,6 +844,17 @@ impl Window {
         };
         let Some(preset) = self.current().preset() else {
             return;
+        };
+        let level = preset
+            .image
+            .and_then(|profile| self.selected_image_level(profile));
+        let resize = if active == Kind::Image {
+            let Ok(resize) = self.image_resize() else {
+                return;
+            };
+            resize
+        } else {
+            Resize::default()
         };
         let mut picker = rfd::FileDialog::new();
         if let Some(parent) = input.parent() {
@@ -602,7 +877,7 @@ impl Window {
                 cancellation,
                 progress: &mut |n| count.store(n, Ordering::Relaxed),
             };
-            active.convert(&input, &output, preset, &mut task)
+            active.convert(&input, &output, preset, resize, level, &mut task)
         });
         self.job = Some(Job {
             cancel,
@@ -978,11 +1253,7 @@ impl eframe::App for Window {
             && let Some(path) =
                 ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()))
         {
-            if self.active == Kind::Audio {
-                self.preview.reset();
-            }
-            self.current_mut().source = Some(path);
-            self.current_mut().status.clear();
+            self.set_source(path);
         }
         self.sync_preview();
         let active = self.active;
@@ -1055,11 +1326,15 @@ impl eframe::App for Window {
                             ui.add_space(4.);
                             self.input_card(ui, idle);
                             self.sync_preview();
-                            if active == Kind::Audio && self.current().source.is_some() {
+                            let has_source = self.current().source.is_some();
+                            if active == Kind::Audio && has_source {
                                 self.preview_card(ui);
+                            } else if active == Kind::Image && has_source {
+                                self.image_settings(ui, idle);
                             }
-                            let ready = self.current().source.is_some()
-                                && self.current().preset().is_some();
+                            let ready = has_source
+                                && self.current().preset().is_some()
+                                && (active != Kind::Image || self.image_resize().is_ok());
                             let clicked = ui
                                 .vertical_centered(|ui| {
                                     convert_button(ui, running || ready, running, chinese)
@@ -1074,6 +1349,15 @@ impl eframe::App for Window {
                                 ctx.request_repaint();
                             }
                             self.output_card(ui, idle);
+                            if active == Kind::Image && has_source {
+                                self.image_tuning_card(ui, idle);
+                            }
+                            let request = self.image_request();
+                            let show_preview = request.is_some();
+                            self.image_preview.update(ctx, request);
+                            if show_preview {
+                                self.image_preview_card(ui, idle && has_source);
+                            }
                         });
                     });
             });

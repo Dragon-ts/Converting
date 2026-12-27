@@ -534,21 +534,23 @@ dependencies = [
 
 [[package]]
 name = "converting"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "converting-audio",
  "converting-core",
  "converting-image",
  "converting-video",
  "eframe",
+ "image",
  "rfd",
  "rodio",
+ "tempfile",
  "winresource",
 ]
 
 [[package]]
 name = "converting-audio"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "converting-core",
  "converting-ffmpeg",
@@ -556,18 +558,18 @@ dependencies = [
 
 [[package]]
 name = "converting-core"
-version = "0.5.1"
+version = "0.6.0"
 
 [[package]]
 name = "converting-ffmpeg"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "converting-core",
 ]
 
 [[package]]
 name = "converting-image"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "converting-core",
  "converting-ffmpeg",
@@ -575,18 +577,18 @@ dependencies = [
 
 [[package]]
 name = "converting-platform"
-version = "0.5.1"
+version = "0.6.0"
 
 [[package]]
 name = "converting-ui"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "converting-core",
 ]
 
 [[package]]
 name = "converting-video"
-version = "0.5.1"
+version = "0.6.0"
 dependencies = [
  "converting-core",
  "converting-ffmpeg",

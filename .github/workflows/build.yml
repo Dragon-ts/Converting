@@ -58,6 +58,7 @@ jobs:
           cargo test --locked -p converting-audio --test roundtrip -- --ignored --nocapture
           cargo test --locked -p converting-video --test roundtrip -- --ignored --nocapture
           cargo test --locked -p converting-image --test roundtrip -- --ignored --nocapture
+          cargo test --locked -p converting encoded_preview_matches_saved_output -- --ignored --nocapture
 
   windows-media:
     needs: check

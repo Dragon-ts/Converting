@@ -13,5 +13,7 @@ converting-core.workspace = true
 converting-image.workspace = true
 converting-video.workspace = true
 eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
 rfd = "0.15.4"
 rodio = { version = "0.23.0", default-features = false, features = ["playback", "wav"] }
+tempfile = "3.27.0"
