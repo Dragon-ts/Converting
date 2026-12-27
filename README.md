@@ -86,7 +86,7 @@ MP3、FLAC、WAV、M4A（AAC / ALAC）、Opus、OGG Vorbis、AAC、AIFF、WMA、
 
 如果你确认下载来源可信，可以按以下步骤核验并运行：
 
-1. 在 Release 页面下载 `SHA256SUMS`，并校验文件内容，例如在 PowerShell 中运行 `Get-FileHash .\Converting-0.5.0-windows-x86_64.zip -Algorithm SHA256`，结果应与校验文件一致。
+1. 在 Release 页面下载 `SHA256SUMS`，并校验文件内容，例如在 PowerShell 中运行 `Get-FileHash .\Converting-0.5.1-windows-x86_64.zip -Algorithm SHA256`，结果应与校验文件一致。
 2. 核验通过并解压后，右键 `converting.exe` 打开属性，在「详细信息」中应能看到产品名与版本号。
 3. 若 SmartScreen 仍出现，点击「更多信息」→「仍要运行」。如果文件校验不通过或来源不明，请不要继续运行。
 
@@ -148,8 +148,8 @@ cargo test --locked -p converting-image --test roundtrip -- --ignored --nocaptur
 3. 确认 `main` 构建通过，并按[项目规范](CONTRIBUTING.md)完成版本、锁文件、变更记录及各端验证。在已推送的发布提交上创建并推送附注标签：
 
 ```sh
-git tag -a v0.5.0 -m "Release v0.5.0"
-git push origin v0.5.0
+git tag -a v0.5.1 -m "Release v0.5.1"
+git push origin v0.5.1
 ```
 
 只有与根版本号匹配的附注标签会进入发布流程。工作流在 `release` 环境中签名并验证 APK，汇总各端文件、媒体引擎源码与 `SHA256SUMS`，然后创建草稿 Release。人工核对产物、补充发布说明后再公开。不要移动标签。Android `versionCode` 使用工作流的 `github.run_number`，重试沿用同一编号；请按顺序发布，不要删除重建工作流，迁移时确保新编号高于历史最大值。
