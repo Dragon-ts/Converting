@@ -134,6 +134,9 @@ impl Kind {
         task: &mut Task<'_>,
     ) -> io::Result<()> {
         match (self, preset.audio, preset.video, preset.image) {
+            (Self::Audio, _, _, _) if preset.ncm_native => {
+                converting_audio::ncm_extract(input, output, task)
+            }
             (Self::Audio, Some(profile), _, _) => {
                 converting_audio::convert(input, output, profile, task)
             }
@@ -155,6 +158,7 @@ struct Preset {
     audio: Option<converting_audio::Profile>,
     video: Option<converting_video::Profile>,
     image: Option<converting_image::Profile>,
+    ncm_native: bool,
 }
 
 impl Preset {
@@ -165,6 +169,19 @@ impl Preset {
             audio: Some(profile),
             video: None,
             image: None,
+            ncm_native: false,
+        }
+    }
+
+    /// NCM 无损导出预设：转换时按探测到的源格式直接封装。
+    fn ncm_native(profile: converting_audio::Profile) -> Self {
+        Self {
+            label: profile.label,
+            extension: profile.extension,
+            audio: Some(profile),
+            video: None,
+            image: None,
+            ncm_native: true,
         }
     }
 
@@ -175,6 +192,7 @@ impl Preset {
             audio: None,
             video: Some(profile),
             image: None,
+            ncm_native: false,
         }
     }
 
@@ -185,6 +203,7 @@ impl Preset {
             audio: None,
             video: None,
             image: Some(profile),
+            ncm_native: false,
         }
     }
 }
@@ -202,6 +221,8 @@ struct Media {
     profiles: Option<Vec<Preset>>,
     selected: usize,
     status: String,
+    /// 当前源是 .ncm 文件时，预设列表按源格式重建（无损导出优先）。
+    ncm: bool,
 }
 
 impl Media {
@@ -590,6 +611,39 @@ impl Window {
             Kind::Image => self.image_preview.restart(),
             Kind::Video => {}
         }
+
+        let is_ncm = self.active == Kind::Audio
+            && path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("ncm"));
+        let media = self.current_mut();
+        if is_ncm != media.ncm {
+            media.ncm = is_ncm;
+            media.probe = None;
+            media.profiles = None;
+            media.selected = 0;
+            if is_ncm {
+                let source = path.clone();
+                media.probe = Some(thread::spawn(move || {
+                    converting_audio::ncm_presets(&source).map(|profiles| {
+                        let mut presets: Vec<Preset> = profiles
+                            .into_iter()
+                            .map(|profile| {
+                                if profile.is_ncm_native() {
+                                    Preset::ncm_native(profile)
+                                } else {
+                                    Preset::audio(profile)
+                                }
+                            })
+                            .collect();
+                        // 无损导出固定排在首位。
+                        presets.sort_by_key(|p| !p.ncm_native);
+                        presets
+                    })
+                }));
+            }
+        }
+
         self.current_mut().source = Some(path);
         self.current_mut().status.clear();
     }

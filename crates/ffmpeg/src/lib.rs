@@ -45,15 +45,40 @@ pub fn convert(
     kind: &str,
     task: &mut Task<'_>,
 ) -> io::Result<()> {
-    task.checkpoint()?;
-    let input = std::path::absolute(input)?;
-    let output = std::path::absolute(output)?;
-    let meta = input.metadata()?;
-    if !meta.is_file() || meta.len() == 0 {
+    convert_multi(&[input], output, stream_args, extra_args, muxer, kind, task)
+}
+
+/// Same as [`convert`], but takes multiple inputs (e.g. audio plus a cover image).
+#[allow(clippy::too_many_arguments)]
+pub fn convert_multi(
+    inputs: &[&Path],
+    output: &Path,
+    stream_args: &[&str],
+    extra_args: &str,
+    muxer: &str,
+    kind: &str,
+    task: &mut Task<'_>,
+) -> io::Result<()> {
+    if inputs.is_empty() {
         return Err(io::Error::new(
-            ErrorKind::InvalidData,
-            "输入不是非空媒体文件",
+            ErrorKind::InvalidInput,
+            "至少需要一个输入文件",
         ));
+    }
+    task.checkpoint()?;
+    let output = std::path::absolute(output)?;
+    let inputs: Vec<PathBuf> = inputs
+        .iter()
+        .map(std::path::absolute)
+        .collect::<io::Result<_>>()?;
+    for input in &inputs {
+        let meta = input.metadata()?;
+        if !meta.is_file() || meta.len() == 0 {
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "输入不是非空媒体文件",
+            ));
+        }
     }
     if output.try_exists()? {
         return Err(ErrorKind::AlreadyExists.into());
@@ -71,15 +96,16 @@ pub fn convert(
         "file",
         "-format_whitelist",
         DEMUXERS,
-        "-i",
-    ])
-    .arg(input)
-    .args(stream_args)
-    .args(extra_args.split_ascii_whitespace())
-    .args(["-f", muxer])
-    .arg(&temp.0)
-    .stdout(Stdio::null())
-    .stderr(Stdio::null());
+    ]);
+    for input in inputs {
+        cmd.arg("-i").arg(input);
+    }
+    cmd.args(stream_args)
+        .args(extra_args.split_ascii_whitespace())
+        .args(["-f", muxer])
+        .arg(&temp.0)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     run(&mut cmd, &temp.0, task, kind)?;
     task.checkpoint()?;
     fs::hard_link(&temp.0, output)

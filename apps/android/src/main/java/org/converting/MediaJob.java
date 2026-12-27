@@ -38,24 +38,33 @@ final class MediaJob {
 
     static final class Format {
         final String label, extension, mime, encoder, videoEncoder, audioEncoder, muxer, extra;
+        final boolean ncmNative; // NCM 无损导出：直接转写解密后的音频流（-c:a copy）
 
         Format(String[] row, boolean video) {
-            label = row[1];
-            extension = row[2];
-            mime = row[3];
-            if (video) {
-                encoder = null;
-                videoEncoder = row[4];
-                audioEncoder = row[5];
-                muxer = row[6];
-                extra = row.length > 7 ? row[7].trim() : "";
-            } else {
-                encoder = row[4];
-                videoEncoder = null;
-                audioEncoder = null;
-                muxer = row[5];
-                extra = row.length > 6 ? row[6].trim() : "";
-            }
+            this(row[1], row[2], row[3], video ? null : row[4], video ? row[4] : null,
+                    video ? row[5] : null, video ? row[6] : row[5],
+                    row.length > (video ? 7 : 6) ? row[video ? 7 : 6].trim() : "", false);
+        }
+
+        private Format(String label, String extension, String mime, String encoder,
+                       String videoEncoder, String audioEncoder, String muxer, String extra,
+                       boolean ncmNative) {
+            this.label = label;
+            this.extension = extension;
+            this.mime = mime;
+            this.encoder = encoder;
+            this.videoEncoder = videoEncoder;
+            this.audioEncoder = audioEncoder;
+            this.muxer = muxer;
+            this.extra = extra;
+            this.ncmNative = ncmNative;
+        }
+
+        /** NCM 无损导出预设：容器由探测到的内部格式决定。 */
+        static Format ncmExport(Ncm.Opened opened) {
+            String ext = opened.extension.toUpperCase();
+            return new Format("无损导出 " + ext, opened.extension, opened.mime, "copy", null,
+                    null, opened.muxer, "", true);
         }
 
         @Override public String toString() { return label; }
@@ -69,6 +78,7 @@ final class MediaJob {
     Phase phase = Phase.NEW;
     String message = "";
     List<Format> formats = new ArrayList<>();
+    int revision; // formats 变化时递增，UI 据此重建格式下拉框
     Uri input;
     Format output;
     Runnable listener;
@@ -130,6 +140,7 @@ final class MediaJob {
                 }
                 main.post(() -> {
                     formats = supported;
+                    revision++;
                     if (formats.isEmpty()) {
                         update(Phase.IDLE, "没有可用的输出格式");
                     } else {
@@ -156,12 +167,51 @@ final class MediaJob {
         return names;
     }
 
+    void setInput(Uri uri) {
+        input = uri;
+        message = prompt;
+        update(Phase.IDLE, prompt);
+        if (uri == null || kind != Kind.AUDIO) return;
+        // 后台探测 NCM：解密探测窗口以确定内部格式，命中时在预设首位插入「无损导出」。。
+        new Thread(() -> {
+            List<Format> next = new ArrayList<>();
+            synchronized (this) {
+                next.addAll(formats);
+                for (int i = next.size() - 1; i >= 0; i--) {
+                    if (next.get(i).ncmNative) next.remove(i);
+                }
+            }
+            File probe = null;
+            try (InputStream in = app.getContentResolver().openInputStream(uri)) {
+                if (in != null && Ncm.isNcm(in)) {
+                    // 探测只需要头部与音频开头；复制前 8MB（大封面也能覆盖）。
+                    probe = File.createTempFile("ncm-probe", ".ncm", app.getCacheDir());
+                    try (OutputStream out = new FileOutputStream(probe)) {
+                        copyLimited(in, out, 8 << 20);
+                    }
+                    Ncm.Opened opened = Ncm.open(probe);
+                    next.add(0, Format.ncmExport(opened));
+                }
+            } catch (Exception | LinkageError e) {
+                // 不是 NCM 或者解析失败，只保留常规预设。
+            } finally {
+                if (probe != null) probe.delete();
+            }
+            List<Format> finalNext = next;
+            main.post(() -> {
+                formats = finalNext;
+                revision++;
+                if (listener != null) listener.run();
+            });
+        }).start();
+    }
+
     void convert(Format format) {
         output = format;
         cancelled = false;
         update(Phase.CONVERTING, "正在转换…");
         new Thread(() -> {
-            File source = null, target = null;
+            File source = null, target = null, audioTemp = null, coverTemp = null;
             boolean success = false;
             try {
                 String temp = kind == Kind.VIDEO ? "video" : kind == Kind.IMAGE ? "image" : "audio";
@@ -170,12 +220,32 @@ final class MediaJob {
                      OutputStream out = new FileOutputStream(source)) {
                     copy(in, out);
                 }
+                File audioInput = source;
+                Ncm.Opened opened = null;
+                if (Ncm.isNcm(source)) {
+                    opened = Ncm.open(source);
+                    audioTemp = File.createTempFile(temp + "-ncm", "." + opened.extension,
+                            app.getCacheDir());
+                    Ncm.decryptTo(source, opened, audioTemp, () -> cancelled);
+                    audioInput = audioTemp;
+                }
                 target = File.createTempFile(temp + "-out", null, app.getCacheDir());
                 // -y applies only to the empty private file just allocated above.
                 List<String> args = new ArrayList<>(Arrays.asList("-nostdin", "-y", "-loglevel", "error",
                         "-xerror", "-abort_on", "empty_output", "-protocol_whitelist", "file",
-                        "-format_whitelist", DEMUXERS, "-i", source.getPath()));
-                if (kind == Kind.VIDEO) {
+                        "-format_whitelist", DEMUXERS, "-i", audioInput.getPath()));
+                if (format.ncmNative) {
+                    args.addAll(Arrays.asList("-map", "0:a:0", "-vn", "-sn", "-dn",
+                            "-map_metadata", "-1", "-map_chapters", "-1", "-c:a", "copy"));
+                    addTags(args, opened);
+                    if (shouldEmbedCover(opened.muxer)) {
+                        coverTemp = extractCover(source, opened);
+                        if (coverTemp != null) {
+                            args.addAll(Arrays.asList("-i", coverTemp.getPath(),
+                                    "-map", "1:v:0", "-c:v", "copy", "-disposition:v:0", "attached_pic"));
+                        }
+                    }
+                } else if (kind == Kind.VIDEO) {
                     args.addAll(Arrays.asList("-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn",
                             "-map_metadata", "-1", "-map_chapters", "-1",
                             "-c:v", format.videoEncoder, "-c:a", format.audioEncoder));
@@ -188,7 +258,9 @@ final class MediaJob {
                             "-map_metadata", "-1", "-map_chapters", "-1", "-c:a", format.encoder));
                 }
                 if (!format.extra.isEmpty()) args.addAll(Arrays.asList(format.extra.split("\\s+")));
-                args.addAll(Arrays.asList("-f", format.muxer, target.getPath()));
+                args.addAll(Arrays.asList("-f",
+                        format.ncmNative && opened != null ? opened.muxer : format.muxer,
+                        target.getPath()));
                 session = FFmpegSession.create(args.toArray(new String[0]));
                 if (cancelled) throw new IOException();
                 FFmpegKitConfig.ffmpegExecute(session);
@@ -199,6 +271,8 @@ final class MediaJob {
             } finally {
                 session = null;
                 if (source != null) source.delete();
+                if (audioTemp != null) audioTemp.delete();
+                if (coverTemp != null) coverTemp.delete();
                 if (!success && target != null) target.delete();
             }
             File completed = success ? target : null;
@@ -278,6 +352,51 @@ final class MediaJob {
         while ((count = in.read(buffer)) != -1) {
             if (cancelled) throw new IOException();
             out.write(buffer, 0, count);
+        }
+    }
+
+    private static void copyLimited(InputStream in, OutputStream out, long limit) throws IOException {
+        byte[] buffer = new byte[65536];
+        long total = 0;
+        while (total < limit) {
+            int count = in.read(buffer, 0, (int) Math.min(buffer.length, limit - total));
+            if (count < 0) break;
+            out.write(buffer, 0, count);
+            total += count;
+        }
+    }
+
+    /** 无损导出时把解出的标签写进输出文件。 */
+    private static void addTags(List<String> args, Ncm.Opened opened) {
+        if (opened == null) return;
+        addTag(args, "title", opened.title);
+        addTag(args, "artist", opened.artist);
+        addTag(args, "album", opened.album);
+    }
+
+    private static void addTag(List<String> args, String key, String value) {
+        if (value != null && !value.isEmpty()) {
+            args.addAll(Arrays.asList("-metadata", key + "=" + value));
+        }
+    }
+
+    private static boolean shouldEmbedCover(String muxer) {
+        return muxer.equals("mp3") || muxer.equals("flac") || muxer.equals("ipod");
+    }
+
+    /** 把 NCM 内嵌封面写到临时文件；无封面或格式未知返回 null。 */
+    private File extractCover(File source, Ncm.Opened opened) {
+        try {
+            String[] ext = new String[1];
+            byte[] cover = Ncm.cover(source, opened, ext);
+            if (cover == null) return null;
+            File file = File.createTempFile("ncm-cover", "." + ext[0], app.getCacheDir());
+            try (OutputStream out = new FileOutputStream(file)) {
+                out.write(cover);
+            }
+            return file;
+        } catch (IOException e) {
+            return null;
         }
     }
 }

@@ -10,6 +10,10 @@ import android.widget.Button;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.Locale;
 import java.util.Objects;
 
@@ -24,6 +28,7 @@ final class AudioPreview {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private MediaPlayer player;
     private Uri source;
+    private File ncmTemp;
     private State state = State.IDLE;
     private int duration;
     private int position;
@@ -75,6 +80,7 @@ final class AudioPreview {
             return;
         }
         releasePlayer();
+        cleanupNcmTemp();
         source = uri;
         duration = 0;
         position = 0;
@@ -87,6 +93,40 @@ final class AudioPreview {
         }
         state = State.PREPARING;
         render();
+        // NCM 需要先解密到缓存文件，MediaPlayer 才能播放；探测与解密都在后台线程。
+        new Thread(() -> {
+            File temp = null;
+            try (InputStream in = app.getContentResolver().openInputStream(uri)) {
+                if (in != null && Ncm.isNcm(in)) {
+                    File copy = File.createTempFile("ncm-preview", ".ncm", app.getCacheDir());
+                    try (OutputStream out = new FileOutputStream(copy)) {
+                        byte[] buffer = new byte[65536];
+                        int count;
+                        while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                    }
+                    Ncm.Opened opened = Ncm.open(copy);
+                    temp = File.createTempFile("ncm-preview-out", "." + opened.extension,
+                            app.getCacheDir());
+                    Ncm.decryptTo(copy, opened, temp, () -> false);
+                    copy.delete();
+                }
+            } catch (Exception e) {
+                if (temp != null) temp.delete();
+                temp = null;
+            }
+            File decrypted = temp;
+            handler.post(() -> {
+                if (!Objects.equals(uri, source)) {
+                    if (decrypted != null) decrypted.delete();
+                    return;
+                }
+                ncmTemp = decrypted;
+                prepare(decrypted != null ? Uri.fromFile(decrypted) : uri);
+            });
+        }).start();
+    }
+
+    private void prepare(Uri dataSource) {
         try {
             MediaPlayer mp = new MediaPlayer();
             player = mp;
@@ -116,10 +156,17 @@ final class AudioPreview {
                 fail();
                 return true;
             });
-            mp.setDataSource(app, uri);
+            mp.setDataSource(app, dataSource);
             mp.prepareAsync();
         } catch (Exception e) {
             fail();
+        }
+    }
+
+    private void cleanupNcmTemp() {
+        if (ncmTemp != null) {
+            ncmTemp.delete();
+            ncmTemp = null;
         }
     }
 
@@ -196,6 +243,7 @@ final class AudioPreview {
     void release() {
         detach();
         releasePlayer();
+        cleanupNcmTemp();
         source = null;
         state = State.IDLE;
         duration = 0;

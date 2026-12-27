@@ -39,6 +39,7 @@ public final class MainActivity extends Activity {
         final TextView status, filename;
         final Spinner formats;
         final Button pick, start, cancel;
+    int shownRevision = -1; // 已展示的 formats revision，变化时重建下拉框
         final LinearLayout previewPanel;
         final Button previewPlay;
         final SeekBar previewSeek;
@@ -155,7 +156,7 @@ public final class MainActivity extends Activity {
         } else if (job.kind == MediaJob.Kind.IMAGE) {
             suffixText = "输入后缀：png、jpg、jpeg、webp、bmp、gif、tif、tiff、ico";
         } else {
-            suffixText = "输入后缀：mp3、flac、wav、m4a、opus、ogg、aac、aiff、wma、wv、ac3、eac3、caf、au、amr；也可读取视频音轨";
+            suffixText = "输入后缀：mp3、flac、wav、m4a、opus、ogg、aac、aiff、wma、wv、ac3、eac3、caf、au、amr；也可读取视频音轨；支持网易云音乐 .ncm 加密格式";
         }
         suffix.setText(suffixText);
         suffix.setTextColor(muted);
@@ -341,8 +342,7 @@ public final class MainActivity extends Activity {
                 job = image;
                 page = imagePage;
             }
-            job.input = uri;
-            job.message = job.prompt;
+            job.setInput(uri);
             refresh(page);
         } else if (request == CREATE_AUDIO) {
             audio.save(uri);
@@ -363,11 +363,12 @@ public final class MainActivity extends Activity {
         if (isFinishing() || isDestroyed()) return;
         if (page == audioPage) syncPreview();
         MediaJob job = page.job;
-        if (page.formats.getAdapter() == null && !job.formats.isEmpty()) {
+        if (!job.formats.isEmpty() && page.shownRevision != job.revision) {
             ArrayAdapter<MediaJob.Format> adapter = new ArrayAdapter<>(this,
                     android.R.layout.simple_spinner_item, job.formats);
             adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
             page.formats.setAdapter(adapter);
+            page.shownRevision = job.revision;
         }
         boolean idle = job.phase == MediaJob.Phase.IDLE;
         boolean ready = idle && !job.formats.isEmpty();
